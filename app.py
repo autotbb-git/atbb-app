@@ -24,17 +24,17 @@ Data: {data_j}
 Viatura: {licenca}
 Motorista: {email}
 ------------------------------
-Tax. Inicial : {tax_i}
-Tax. Final   : {tax_f}
+Tax. Inicial : {tax_i:.2f} €
+Tax. Final   : {tax_f:.2f} €
 Efectuado    : {tax_ef:.2f} €
 ------------------------------
-Kms Iniciais : {kms_i}
-Kms Finais   : {kms_f}
+Kms Iniciais : {kms_i:.1f}
+Kms Finais   : {kms_f:.1f}
 Kms Percor.  : {kms_ef:.1f}
 Fatur./Km    : {fat_km:.2f} €/km
 ------------------------------
 Soma Taxim.  : {tax_ef:.2f} €
-Perc. ({perc}%) : -{v_perc:.2f} €
+Perc. ({perc:.2f}%) : -{v_perc:.2f} €
 Resto        : {resto:.2f} €
 Gasóleo      : -{v_gas:.2f} €
 Multibanco   : -{v_mb:.2f} €
@@ -233,7 +233,6 @@ if opcao == "Folha Diária":
 
     st.subheader("Valores do Taxímetro & Quilometragem")
 
-    # Se não houver registo anterior (ou se for uma data antiga sem registo anterior), permite preencher os iniciais livremente
     if reg_ant is None:
         alterar_iniciais = False
         iniciais_bloqueados = False
@@ -314,14 +313,19 @@ if opcao == "Folha Diária":
     valor_perc = (tax_efectuado * perc_motorista) / 100.0
     resto = tax_efectuado - valor_perc
     
-    litros_gas = st.number_input("Litros Combustível", value=0.0)
-    valor_gas = st.number_input("Valor Combustível (€)", value=0.0)
+    litros_gas_input = st.number_input("Litros Combustível", value=None, placeholder="0.00")
+    valor_gas_input = st.number_input("Valor Combustível (€)", value=None, placeholder="0.00")
     
     col_mb, col_cred = st.columns(2)
     with col_mb:
-        valor_mb = st.number_input("Total Multibanco (MB) (€)", value=0.0)
+        valor_mb_input = st.number_input("Total Multibanco (MB) (€)", value=None, placeholder="0.00")
     with col_cred:
-        valor_creditos = st.number_input("Total Créditos (€)", value=0.0)
+        valor_creditos_input = st.number_input("Total Créditos (€)", value=None, placeholder="0.00")
+
+    litros_gas = litros_gas_input if litros_gas_input is not None else 0.0
+    valor_gas = valor_gas_input if valor_gas_input is not None else 0.0
+    valor_mb = valor_mb_input if valor_mb_input is not None else 0.0
+    valor_creditos = valor_creditos_input if valor_creditos_input is not None else 0.0
         
     total_mb_creditos = valor_mb + valor_creditos
     
@@ -461,4 +465,3 @@ elif opcao == "Área de Gestão":
                 supabase.table("folhas_diarias").delete().eq("id", id_eliminar).execute()
                 st.success(f"Registo {id_eliminar} eliminado com sucesso!")
                 st.rerun()
-                
