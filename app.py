@@ -14,6 +14,67 @@ def init_supabase() -> Client:
 
 supabase = init_supabase()
 
+# --- FUNÇÃO PARA GERAR TALÃO 58MM ---
+def mostrar_talao(data_j, licenca, email, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp):
+    st.subheader("Talão para Impressora Térmica (58mm)")
+    texto_talao = f"""==============================
+      AUTO TÁXIS B&B
+==============================
+Data: {data_j}
+Viatura: {licenca}
+Motorista: {email}
+------------------------------
+Tax. Inicial : {tax_i}
+Tax. Final   : {tax_f}
+Efectuado    : {tax_ef:.2f} €
+------------------------------
+Kms Iniciais : {kms_i}
+Kms Finais   : {kms_f}
+Kms Percor.  : {kms_ef:.1f}
+Fatur./Km    : {fat_km:.2f} €/km
+------------------------------
+Soma Taxim.  : {tax_ef:.2f} €
+Perc. ({perc}%) : -{v_perc:.2f} €
+Resto        : {resto:.2f} €
+Gasóleo      : -{v_gas:.2f} €
+Multibanco   : -{v_mb:.2f} €
+Créditos     : -{v_cred:.2f} €
+------------------------------
+TOTAL ENVEL. : {tot_emp:.2f} €
+=============================="""
+    st.code(texto_talao)
+
+    talao_html = f"""
+    <script>
+    function imprimirTalao() {{
+        var janela = window.open('', '', 'width=300,height=600');
+        janela.document.write('<html><head><title>Talão ATBB</title>');
+        janela.document.write('<style>');
+        janela.document.write('@page {{ size: 58mm auto; margin: 0; }}');
+        janela.document.write('body {{ font-family: monospace; font-size: 12px; width: 58mm; margin: 0; padding: 4px; white-space: pre; }}');
+        janela.document.write('</style></head><body>');
+        janela.document.write(`{texto_talao}`);
+        janela.document.write('</body></html>');
+        janela.document.close();
+        janela.focus();
+        setTimeout(function() {{ janela.print(); janela.close(); }}, 250);
+    }}
+    </script>
+    <button onclick="imprimirTalao()" style="
+        background-color: #0068c9;
+        color: white;
+        border: none;
+        padding: 10px 18px;
+        font-size: 15px;
+        border-radius: 6px;
+        cursor: pointer;
+        width: 100%;
+    ">
+        🖨️ Imprimir Talão (58mm)
+    </button>
+    """
+    components.html(talao_html, height=60)
+
 # --- ESTILO E DADOS DO MANUAL (ATBB) ---
 st.set_page_config(page_title="ATBB - Registo de Jornada", layout="centered")
 st.title("Auto Táxis Barros e Barbosa")
@@ -49,7 +110,7 @@ if st.sidebar.button("Sair"):
 
 opcao = st.sidebar.radio("Navegação", ["Folha Diária", "Histórico Pessoal", "Área de Gestão"])
 
-# --- 1. PREENCHIMENTO DA FOLHA DIÁRIA ---
+# --- 1. PREENCHIMENTO / CONSULTA DA FOLHA DIÁRIA ---
 if opcao == "Folha Diária":
     st.header("Registo de Folha Diária")
     
@@ -75,33 +136,126 @@ if opcao == "Folha Diária":
     if not licenca_sel or not data_jornada:
         st.info("Por favor, selecione a **Licença da Viatura** e a **Data da Jornada** para carregar os dados.")
         st.stop()
-        
-    folha_anterior = supabase.table("folhas_diarias")\
+
+    data_str = str(data_jornada)
+
+    # Verificar se JÁ EXISTE registo para esta Licença + Data
+    res_existente = supabase.table("folhas_diarias")\
         .select("*")\
         .eq("licenca_viatura", licenca_sel)\
+        .eq("data", data_str)\
         .order("id", desc=True)\
         .limit(1)\
         .execute()
-    
-    ult_taximetro = folha_anterior.data[0]["taximetro_marca"] if folha_anterior.data else 0
-    ult_kms = folha_anterior.data[0]["kms_marca"] if folha_anterior.data else 0
-    
+
+    if res_existente.data:
+        reg = res_existente.data[0]
+        st.info(f"📋 Já existe um registo gravado para a licença **{licenca_sel}** na data **{data_str}** (Motorista: {reg.get('motorista_email', '')}). Os campos estão bloqueados para apenas leitura.")
+
+        tax_i = float(reg.get("taximetro_marcava", 0) or 0)
+        tax_f = float(reg.get("taximetro_marca", 0) or 0)
+        kms_i = float(reg.get("kms_marcava", 0) or 0)
+        kms_f = float(reg.get("kms_marca", 0) or 0)
+        tax_ef = float(reg.get("taximetro_efectuado", max(0.0, tax_f - tax_i)) or 0)
+        kms_ef = float(reg.get("kms_efectuado", max(0.0, kms_f - kms_i)) or 0)
+        fat_km = float(reg.get("faturado_por_km", (tax_ef / kms_ef if kms_ef > 0 else 0.0)) or 0)
+        perc = float(reg.get("percentagem_aplicada", 0) or 0)
+        v_perc = float(reg.get("valor_percentagem", 0) or 0)
+        resto = tax_ef - v_perc
+        litros = float(reg.get("combustivel_litros", 0) or 0)
+        v_gas = float(reg.get("combustivel_euros", 0) or 0)
+        v_mb = float(reg.get("mb", 0) or 0)
+        v_cred = float(reg.get("creditos", 0) or 0)
+        tot_emp = float(reg.get("total_empresa", 0) or 0)
+
+        st.subheader("Valores do Taxímetro & Quilometragem (Apenas Leitura)")
+        col1, col2 = st.columns(2)
+        with col1:
+            st.number_input("Taxímetro MARCAVA (Inicial)", value=tax_i, disabled=True, key="ro_tax_i")
+            st.number_input("Kms do Carro MARCAVA (Inicial)", value=kms_i, disabled=True, key="ro_kms_i")
+        with col2:
+            st.number_input("Taxímetro MARCA (Final)", value=tax_f, disabled=True, key="ro_tax_f")
+            st.number_input("Kms do Carro MARCA (Final)", value=kms_f, disabled=True, key="ro_kms_f")
+
+        if reg.get("justificacao_alteracao"):
+            st.text_area("Justificação (Alteração dos valores iniciais)", value=reg["justificacao_alteracao"], disabled=True, key="ro_just_i")
+
+        st.write(f"**Taxímetro Efectuado:** {tax_ef:.2f} €")
+        st.write(f"**Kms Efectuados:** {kms_ef:.1f} km")
+        st.write(f"**Valor Faturado por Km:** {fat_km:.2f} € / km")
+
+        if reg.get("justificacao_km_baixo"):
+            st.text_area("Justificação (Faturação por km abaixo de 0,70 €)", value=reg["justificacao_km_baixo"], disabled=True, key="ro_just_km")
+
+        st.subheader("Deduções e Abastecimento (Apenas Leitura)")
+        st.number_input("Percentagem Motorista (%) — Apenas informativo", value=perc, disabled=True, key="ro_perc")
+        st.number_input("Litros Combustível", value=litros, disabled=True, key="ro_lit")
+        st.number_input("Valor Combustível (€)", value=v_gas, disabled=True, key="ro_gas")
+
+        col_mb, col_cred = st.columns(2)
+        with col_mb:
+            st.number_input("Total Multibanco (MB) (€)", value=v_mb, disabled=True, key="ro_mb")
+        with col_cred:
+            st.number_input("Total Créditos (€)", value=v_cred, disabled=True, key="ro_cred")
+
+        st.markdown(f"### **TOTAL ENVELOPE (Empresa): {tot_emp:.2f} €**")
+
+        mostrar_talao(data_str, licenca_sel, reg.get("motorista_email", ""), tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp)
+        st.stop()
+
+    # --- SE NÃO EXISTE REGISTO PARA ESTA DATA: Procurar anterior e posterior ---
+    res_anterior = supabase.table("folhas_diarias")\
+        .select("*")\
+        .eq("licenca_viatura", licenca_sel)\
+        .lt("data", data_str)\
+        .order("data", desc=True)\
+        .limit(1)\
+        .execute()
+
+    res_posterior = supabase.table("folhas_diarias")\
+        .select("*")\
+        .eq("licenca_viatura", licenca_sel)\
+        .gt("data", data_str)\
+        .order("data", desc=False)\
+        .limit(1)\
+        .execute()
+
+    reg_ant = res_anterior.data[0] if res_anterior.data else None
+    reg_post = res_posterior.data[0] if res_posterior.data else None
+
+    ult_taximetro = float(reg_ant["taximetro_marca"]) if reg_ant else None
+    ult_kms = float(reg_ant["kms_marca"]) if reg_ant else None
+
+    if reg_ant:
+        st.caption(f"Registo anterior encontrado em **{reg_ant['data']}** (Kms finais: {reg_ant['kms_marca']} | Taxímetro final: {reg_ant['taximetro_marca']})")
+    if reg_post:
+        st.caption(f"Registo posterior encontrado em **{reg_post['data']}** (Kms iniciais: {reg_post['kms_marcava']} | Taxímetro inicial: {reg_post['taximetro_marcava']})")
+
     st.subheader("Valores do Taxímetro & Quilometragem")
-    
-    alterar_iniciais = st.checkbox("Corrigir/Alterar valores iniciais recuperados?")
+
+    # Se não houver registo anterior (ou se for uma data antiga sem registo anterior), permite preencher os iniciais livremente
+    if reg_ant is None:
+        alterar_iniciais = False
+        iniciais_bloqueados = False
+    else:
+        alterar_iniciais = st.checkbox("Corrigir/Alterar valores iniciais recuperados?")
+        iniciais_bloqueados = not alterar_iniciais
+
     justificacao = ""
     
     col1, col2 = st.columns(2)
     with col1:
         tax_inicial = st.number_input(
             "Taxímetro MARCAVA (Inicial)",
-            value=float(ult_taximetro),
-            disabled=not alterar_iniciais
+            value=ult_taximetro,
+            placeholder="Insira o valor inicial",
+            disabled=iniciais_bloqueados
         )
         kms_inicial = st.number_input(
             "Kms do Carro MARCAVA (Inicial)",
-            value=float(ult_kms),
-            disabled=not alterar_iniciais
+            value=ult_kms,
+            placeholder="Insira os kms iniciais",
+            disabled=iniciais_bloqueados
         )
         
     with col2:
@@ -119,10 +273,26 @@ if opcao == "Folha Diária":
     if alterar_iniciais:
         justificacao = st.text_area("Justificação obrigatória para alteração dos dados iniciais:")
     
-    tax_efectuado = max(0.0, (tax_final or 0.0) - tax_inicial) if tax_final is not None else 0.0
-    kms_efectuado = max(0.0, (kms_final or 0.0) - kms_inicial) if kms_final is not None else 0.0
+    tax_efectuado = max(0.0, tax_final - tax_inicial) if (tax_final is not None and tax_inicial is not None) else 0.0
+    kms_efectuado = max(0.0, kms_final - kms_inicial) if (kms_final is not None and kms_inicial is not None) else 0.0
     
     faturado_por_km = (tax_efectuado / kms_efectuado) if kms_efectuado > 0 else 0.0
+
+    # --- ALERTAS CRONOLÓGICOS DE KMS ---
+    erro_kms_anterior = False
+    erro_kms_posterior = False
+
+    if kms_inicial is not None and reg_ant is not None:
+        kms_ant_final = float(reg_ant["kms_marca"])
+        if kms_inicial < kms_ant_final:
+            erro_kms_anterior = True
+            st.error(f"Atenção: Os Kms Iniciais ({kms_inicial:.1f}) são inferiores aos Kms Finais do registo anterior em {reg_ant['data']} ({kms_ant_final:.1f})!")
+
+    if kms_final is not None and reg_post is not None:
+        kms_post_inicial = float(reg_post["kms_marcava"])
+        if kms_final > kms_post_inicial:
+            erro_kms_posterior = True
+            st.error(f"Atenção: Os Kms Finais ({kms_final:.1f}) são superiores aos Kms Iniciais do registo posterior em {reg_post['data']} ({kms_post_inicial:.1f})!")
     
     st.write(f"**Taxímetro Efectuado:** {tax_efectuado:.2f} €")
     st.write(f"**Kms Efectuados:** {kms_efectuado:.1f} km")
@@ -165,15 +335,19 @@ if opcao == "Folha Diária":
     st.markdown(f"### **TOTAL ENVELOPE (Empresa): {total_empresa:.2f} €**")
     
     if st.button("Gravar Folha Diária"):
-        if tax_final is None or kms_final is None:
-            st.error("É obrigatório preencher o Taxímetro Final e os Kms Finais!")
+        if tax_inicial is None or kms_inicial is None or tax_final is None or kms_final is None:
+            st.error("É obrigatório preencher os valores Iniciais e Finais de Taxímetro e Kms!")
+        elif erro_kms_anterior or erro_kms_posterior:
+            st.error("Não é possível gravar devido a inconsistência nos quilómetros face aos registos anteriores ou posteriores.")
+        elif kms_final < kms_inicial:
+            st.error("Os Kms Finais não podem ser inferiores aos Kms Iniciais!")
         elif alterar_iniciais and not justificacao.strip():
             st.error("É obrigatório indicar uma justificação para alterar os valores iniciais!")
         elif alerta_km_baixo and not justificacao_km_baixo.strip():
             st.error("É obrigatório preencher a justificação para faturação por km abaixo de 0,70 €!")
         else:
             nova_folha = {
-                "data": str(data_jornada),
+                "data": data_str,
                 "motorista_email": st.session_state.user_email,
                 "licenca_viatura": licenca_sel,
                 "taximetro_marcava": tax_inicial,
@@ -195,65 +369,7 @@ if opcao == "Folha Diária":
             }
             supabase.table("folhas_diarias").insert(nova_folha).execute()
             st.success("Folha gravada com sucesso!")
-            
-            st.subheader("Talão para Impressora Térmica (58mm)")
-            texto_talao = f"""==============================
-      AUTO TÁXIS B&B
-==============================
-Data: {data_jornada}
-Viatura: {licenca_sel}
-Motorista: {st.session_state.user_email}
-------------------------------
-Tax. Inicial : {tax_inicial}
-Tax. Final   : {tax_final}
-Efectuado    : {tax_efectuado:.2f} €
-------------------------------
-Kms Iniciais : {kms_inicial}
-Kms Finais   : {kms_final}
-Kms Percor.  : {kms_efectuado:.1f}
-Fatur./Km    : {faturado_por_km:.2f} €/km
-------------------------------
-Soma Taxim.  : {tax_efectuado:.2f} €
-Perc. ({perc_motorista}%) : -{valor_perc:.2f} €
-Resto        : {resto:.2f} €
-Gasóleo      : -{valor_gas:.2f} €
-Multibanco   : -{valor_mb:.2f} €
-Créditos     : -{valor_creditos:.2f} €
-------------------------------
-TOTAL ENVEL. : {total_empresa:.2f} €
-=============================="""
-            st.code(texto_talao)
-
-            talao_html = f"""
-            <script>
-            function imprimirTalao() {{
-                var janela = window.open('', '', 'width=300,height=600');
-                janela.document.write('<html><head><title>Talão ATBB</title>');
-                janela.document.write('<style>');
-                janela.document.write('@page {{ size: 58mm auto; margin: 0; }}');
-                janela.document.write('body {{ font-family: monospace; font-size: 12px; width: 58mm; margin: 0; padding: 4px; white-space: pre; }}');
-                janela.document.write('</style></head><body>');
-                janela.document.write(`{texto_talao}`);
-                janela.document.write('</body></html>');
-                janela.document.close();
-                janela.focus();
-                setTimeout(function() {{ janela.print(); janela.close(); }}, 250);
-            }}
-            </script>
-            <button onclick="imprimirTalao()" style="
-                background-color: #0068c9;
-                color: white;
-                border: none;
-                padding: 10px 18px;
-                font-size: 15px;
-                border-radius: 6px;
-                cursor: pointer;
-                width: 100%;
-            ">
-                🖨️ Imprimir Talão (58mm)
-            </button>
-            """
-            components.html(talao_html, height=60)
+            mostrar_talao(data_str, licenca_sel, st.session_state.user_email, tax_inicial, tax_final, tax_efectuado, kms_inicial, kms_final, kms_efectuado, faturado_por_km, perc_motorista, valor_perc, resto, valor_gas, valor_mb, valor_creditos, total_empresa)
 
 # --- 2. HISTÓRICO DO MOTORISTA ---
 elif opcao == "Histórico Pessoal":
