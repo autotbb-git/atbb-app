@@ -3,6 +3,8 @@ import streamlit.components.v1 as components
 import pandas as pd
 from supabase import create_client, Client
 import datetime
+import re
+from io import BytesIO
 
 # --- CONFIGURAÇÃO DO SUPABASE ---
 SUPABASE_URL = "https://pglljnfbiiobttpoqbid.supabase.co"
@@ -15,14 +17,14 @@ def init_supabase() -> Client:
 supabase = init_supabase()
 
 # --- FUNÇÃO PARA GERAR TALÃO 58MM ---
-def mostrar_talao(data_j, licenca, email, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp):
+def mostrar_talao(data_j, turno, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp):
     st.subheader("Talão para Impressora Térmica (58mm)")
     texto_talao = f"""==============================
       AUTO TÁXIS B&B
 ==============================
-Data: {data_j}
+Data: {data_j} | Turno: {turno}
 Viatura: {licenca}
-Motorista: {email}
+Motorista: {user_id}
 ------------------------------
 Tax. Inicial : {tax_i:.2f} €
 Tax. Final   : {tax_f:.2f} €
@@ -80,7 +82,7 @@ st.set_page_config(page_title="ATBB - Registo de Jornada", layout="centered")
 st.title("Auto Táxis Barros e Barbosa")
 st.caption("Sistema de Gestão de Folhas Diárias")
 
-# --- AUTENTICAÇÃO SIMPLES ---
+# --- AUTENTICAÇÃO COM UTILIZADOR/ID E PASSWORD ---
 if "user_email" not in st.session_state:
     st.session_state.user_email = None
 if "is_admin" not in st.session_state:
@@ -88,18 +90,29 @@ if "is_admin" not in st.session_state:
 
 if not st.session_state.user_email:
     st.subheader("Login Motorista / Gestão")
-    email = st.text_input("Email do Motorista")
-    senha = st.text_input("Senha / PIN", type="password")
+    user_id = st.text_input("Utilizador / ID do Motorista")
+    senha = st.text_input("Password / PIN", type="password")
     
     if st.button("Entrar"):
-        res = supabase.table("motoristas").select("*").eq("email", email).execute()
-        if res.data:
-            st.session_state.user_email = email
-            st.session_state.is_admin = res.data[0].get("is_admin", False)
-            st.session_state.percentagem = res.data[0].get("percentagem", 35)
-            st.rerun()
+        user_clean = user_id.strip()
+        senha_clean = senha.strip()
+        if not user_clean or not senha_clean:
+            st.error("Por favor, preencha o Utilizador / ID e a Password.")
         else:
-            st.error("Utilizador não encontrado. Contacte a gestão.")
+            res = supabase.table("motoristas").select("*").eq("email", user_clean).execute()
+            if res.data:
+                reg_m = res.data[0]
+                if not reg_m.get("ativo", True):
+                    st.error("Este utilizador está inativo. Contacte a gestão.")
+                elif senha_clean == str(reg_m.get("password") or ""):
+                    st.session_state.user_email = user_clean
+                    st.session_state.is_admin = reg_m.get("is_admin", False)
+                    st.session_state.percentagem = reg_m.get("percentagem", 35)
+                    st.rerun()
+                else:
+                    st.error("Password incorreta.")
+            else:
+                st.error("Utilizador / ID não encontrado. Contacte a gestão.")
     st.stop()
 
 # --- MENU PRINCIPAL ---
@@ -114,11 +127,11 @@ opcao = st.sidebar.radio("Navegação", ["Folha Diária", "Histórico Pessoal", 
 if opcao == "Folha Diária":
     st.header("Registo de Folha Diária")
     
-    viaturas_res = supabase.table("viaturas").select("licenca").execute()
-    licencas = [v["licenca"] for v in viaturas_res.data]
+    viaturas_res = supabase.table("viaturas").select("licenca, ativa").execute()
+    licencas = [v["licenca"] for v in viaturas_res.data if v.get("ativa", True)]
     
     if not licencas:
-        st.warning("Nenhuma licença/viatura registada na base de dados.")
+        st.warning("Nenhuma licença/viatura ativa registada na base de dados.")
         st.stop()
         
     licenca_sel = st.selectbox(
@@ -139,18 +152,33 @@ if opcao == "Folha Diária":
 
     data_str = str(data_jornada)
 
-    # Verificar se JÁ EXISTE registo para esta Licença + Data
-    res_existente = supabase.table("folhas_diarias")\
+    # Verificar se JÁ EXISTEM folhas para esta Licença + Data (suporta múltiplos turnos)
+    res_existentes = supabase.table("folhas_diarias")\
         .select("*")\
         .eq("licenca_viatura", licenca_sel)\
         .eq("data", data_str)\
-        .order("id", desc=True)\
-        .limit(1)\
+        .order("id", desc=False)\
         .execute()
 
-    if res_existente.data:
-        reg = res_existente.data[0]
-        st.info(f"📋 Já existe um registo gravado para a licença **{licenca_sel}** na data **{data_str}** (Motorista: {reg.get('motorista_email', '')}). Os campos estão bloqueados para apenas leitura.")
+    modo_acao = "➕ Registar Novo Turno"
+    reg_consultar = None
+
+    if res_existentes.data:
+        opcoes_dia = ["➕ Registar Novo Turno"] + [
+            f"👁️ Consultar #{r['id']} | Turno: {r.get('turno', 'unico')} ({r.get('motorista_email', '')})"
+            for r in res_existentes.data
+        ]
+        st.info(f"Existem **{len(res_existentes.data)}** registo(s) gravado(s) para a licença **{licenca_sel}** em **{data_str}**.")
+        escolha_dia = st.radio("O que pretende fazer?", opcoes_dia, horizontal=False)
+        if escolha_dia != "➕ Registar Novo Turno":
+            idx = opcoes_dia.index(escolha_dia) - 1
+            reg_consultar = res_existentes.data[idx]
+            modo_acao = "consultar"
+
+    # --- MODO CONSULTA (APENAS LEITURA) ---
+    if modo_acao == "consultar" and reg_consultar is not None:
+        reg = reg_consultar
+        st.caption(f"A visualizar registo **#{reg['id']}** — Turno: **{reg.get('turno', 'unico')}** — Motorista: **{reg.get('motorista_email', '')}** (apenas leitura).")
 
         tax_i = float(reg.get("taximetro_marcava", 0) or 0)
         tax_f = float(reg.get("taximetro_marca", 0) or 0)
@@ -167,6 +195,7 @@ if opcao == "Folha Diária":
         v_mb = float(reg.get("mb", 0) or 0)
         v_cred = float(reg.get("creditos", 0) or 0)
         tot_emp = float(reg.get("total_empresa", 0) or 0)
+        turno_reg = str(reg.get("turno", "unico"))
 
         st.subheader("Valores do Taxímetro & Quilometragem (Apenas Leitura)")
         col1, col2 = st.columns(2)
@@ -200,15 +229,16 @@ if opcao == "Folha Diária":
 
         st.markdown(f"### **TOTAL ENVELOPE (Empresa): {tot_emp:.2f} €**")
 
-        mostrar_talao(data_str, licenca_sel, reg.get("motorista_email", ""), tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp)
+        mostrar_talao(data_str, turno_reg, licenca_sel, reg.get("motorista_email", ""), tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp)
         st.stop()
 
-    # --- SE NÃO EXISTE REGISTO PARA ESTA DATA: Procurar anterior e posterior ---
+    # --- MODO NOVO TURNO: Procurar anterior (incluindo turno anterior do mesmo dia) e posterior ---
     res_anterior = supabase.table("folhas_diarias")\
         .select("*")\
         .eq("licenca_viatura", licenca_sel)\
-        .lt("data", data_str)\
+        .lte("data", data_str)\
         .order("data", desc=True)\
+        .order("id", desc=True)\
         .limit(1)\
         .execute()
 
@@ -217,6 +247,7 @@ if opcao == "Folha Diária":
         .eq("licenca_viatura", licenca_sel)\
         .gt("data", data_str)\
         .order("data", desc=False)\
+        .order("id", desc=False)\
         .limit(1)\
         .execute()
 
@@ -226,10 +257,12 @@ if opcao == "Folha Diária":
     ult_taximetro = float(reg_ant["taximetro_marca"]) if reg_ant else None
     ult_kms = int(round(float(reg_ant["kms_marca"]))) if reg_ant else None
 
+    turno_sel = st.selectbox("Turno", ["unico", "manha", "tarde", "noite"], index=0)
+
     if reg_ant:
-        st.caption(f"Registo anterior encontrado em **{reg_ant['data']}** (Kms finais: {int(round(float(reg_ant['kms_marca'])))} | Taxímetro final: {float(reg_ant['taximetro_marca']):.2f} €)")
+        st.caption(f"Registo anterior encontrado em **{reg_ant['data']}** (Turno: {reg_ant.get('turno', 'unico')} | Kms finais: {int(round(float(reg_ant['kms_marca'])))} | Taxímetro final: {float(reg_ant['taximetro_marca']):.2f} €)")
     if reg_post:
-        st.caption(f"Registo posterior encontrado em **{reg_post['data']}** (Kms iniciais: {int(round(float(reg_post['kms_marcava'])))} | Taxímetro inicial: {float(reg_post['taximetro_marcava']):.2f} €)")
+        st.caption(f"Registo posterior encontrado em **{reg_post['data']}** (Turno: {reg_post.get('turno', 'unico')} | Kms iniciais: {int(round(float(reg_post['kms_marcava'])))} | Taxímetro inicial: {float(reg_post['taximetro_marcava']):.2f} €)")
 
     st.subheader("Valores do Taxímetro & Quilometragem")
 
@@ -356,6 +389,7 @@ if opcao == "Folha Diária":
         else:
             nova_folha = {
                 "data": data_str,
+                "turno": turno_sel,
                 "motorista_email": st.session_state.user_email,
                 "licenca_viatura": licenca_sel,
                 "taximetro_marcava": tax_inicial,
@@ -377,7 +411,7 @@ if opcao == "Folha Diária":
             }
             supabase.table("folhas_diarias").insert(nova_folha).execute()
             st.success("Folha gravada com sucesso!")
-            mostrar_talao(data_str, licenca_sel, st.session_state.user_email, tax_inicial, tax_final, tax_efectuado, kms_inicial, kms_final, kms_efectuado, faturado_por_km, perc_motorista, valor_perc, resto, valor_gas, valor_mb, valor_creditos, total_empresa)
+            mostrar_talao(data_str, turno_sel, licenca_sel, st.session_state.user_email, tax_inicial, tax_final, tax_efectuado, kms_inicial, kms_final, kms_efectuado, faturado_por_km, perc_motorista, valor_perc, resto, valor_gas, valor_mb, valor_creditos, total_empresa)
 
 # --- 2. HISTÓRICO DO MOTORISTA ---
 elif opcao == "Histórico Pessoal":
@@ -386,12 +420,13 @@ elif opcao == "Histórico Pessoal":
         .select("*")\
         .eq("motorista_email", st.session_state.user_email)\
         .order("data", desc=True)\
+        .order("id", desc=True)\
         .execute()
     
     if res.data:
         df = pd.DataFrame(res.data)
         colunas_ver = [
-            "data", "licenca_viatura", "taximetro_efectuado",
+            "data", "turno", "licenca_viatura", "taximetro_efectuado",
             "kms_efectuado", "faturado_por_km", "mb", "creditos", "total_empresa"
         ]
         colunas_existentes = [c for c in colunas_ver if c in df.columns]
@@ -415,7 +450,6 @@ elif opcao == "Área de Gestão":
         if res_all.data:
             df_all = pd.DataFrame(res_all.data)
             
-            from io import BytesIO
             output = BytesIO()
             with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
                 df_all.to_excel(writer, sheet_name='Folhas', index=False)
@@ -436,30 +470,67 @@ elif opcao == "Área de Gestão":
 
     with tab2:
         st.subheader("Adicionar Motoristas e Percentagens")
-        novo_email = st.text_input("Email do Novo Motorista")
+        novo_user = st.text_input("Utilizador / ID do Motorista (alfanumérico, ex: M01 ou joaosilva)")
+        nova_password = st.text_input("Password / PIN (alfanumérico)", type="password")
         novo_nome = st.text_input("Nome")
         nova_perc = st.number_input("Percentagem Padrão (%)", value=35.0)
         is_adm = st.checkbox("É Administrador/Gestão?")
         
         if st.button("Guardar Motorista"):
-            supabase.table("motoristas").insert({
-                "email": novo_email,
-                "nome": novo_nome,
-                "percentagem": nova_perc,
-                "is_admin": is_adm
-            }).execute()
-            st.success("Motorista criado!")
+            u_clean = novo_user.strip()
+            p_clean = nova_password.strip()
+            if not u_clean or not p_clean:
+                st.error("É obrigatório definir um Utilizador / ID e uma Password!")
+            elif not re.match(r"^[A-Za-z0-9._-]+$", u_clean):
+                st.error("O Utilizador / ID deve ser alfanumérico simples (sem espaços).")
+            elif not re.match(r"^[A-Za-z0-9]+$", p_clean):
+                st.error("A Password deve conter apenas letras e números.")
+            else:
+                supabase.table("motoristas").insert({
+                    "email": u_clean,
+                    "password": p_clean,
+                    "nome": novo_nome.strip(),
+                    "percentagem": nova_perc,
+                    "is_admin": is_adm,
+                    "ativo": True
+                }).execute()
+                st.success(f"Motorista '{u_clean}' criado com sucesso!")
 
         st.divider()
         st.subheader("Adicionar Licença/Viatura")
-        nova_licenca = st.text_input("Número da Licença (ex: 86)")
+        v_col1, v_col2 = st.columns(2)
+        with v_col1:
+            nova_licenca = st.text_input("Número da Licença (ex: 86)")
+            nova_matricula = st.text_input("Matrícula (ex: AA-00-AA)")
+            nova_marca = st.text_input("Marca")
+            nova_modelo = st.text_input("Modelo")
+        with v_col2:
+            nova_data_matricula = st.date_input("Data da Matrícula", value=None)
+            nova_data_extintor = st.date_input("Validade / Próx. Revisão Extintor", value=None)
+            nova_data_inspecao = st.date_input("Validade / Próx. Inspeção", value=None)
+            nova_data_taximetro = st.date_input("Validade / Próx. Revisão Taxímetro", value=None)
+        nova_ativa = st.checkbox("Viatura Ativa", value=True)
+
         if st.button("Adicionar Licença"):
-            supabase.table("viaturas").insert({"licenca": nova_licenca}).execute()
-            st.success("Licença registada!")
+            if not nova_licenca.strip():
+                st.error("O número da licença é obrigatório!")
+            else:
+                supabase.table("viaturas").insert({
+                    "licenca": nova_licenca.strip(),
+                    "matricula": nova_matricula.strip() or None,
+                    "data_matricula": str(nova_data_matricula) if nova_data_matricula else None,
+                    "marca": nova_marca.strip() or None,
+                    "modelo": nova_modelo.strip() or None,
+                    "data_revisao_extintor": str(nova_data_extintor) if nova_data_extintor else None,
+                    "data_inspecao": str(nova_data_inspecao) if nova_data_inspecao else None,
+                    "data_revisao_taximetro": str(nova_data_taximetro) if nova_data_taximetro else None,
+                    "ativa": nova_ativa
+                }).execute()
+                st.success(f"Licença '{nova_licenca.strip()}' registada com sucesso!")
 
     with tab3:
         st.subheader("Editar/Eliminar Registos na Base de Dados")
-        res_edit = supabase.table("folhas_diarias").select("*").execute()
+        res_edit = supabase.table("folhas_diarias").select("*").order("data", desc=True).order("id", desc=True).execute()
         if res_edit.data:
             df_edit = pd.DataFrame(res_edit.data)
             st.dataframe(df_edit)
