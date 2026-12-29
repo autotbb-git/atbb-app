@@ -580,36 +580,39 @@ elif opcao == "Área de Gestão":
                 sub_f = st.form_submit_button("Guardar Folha")
 
                 if sub_f:
-                    tax_ef = max(0.0, f_tax_f - f_tax_i)
-                    kms_ef = max(0, f_kms_f - f_kms_i)
-                    fat_km = round(tax_ef / kms_ef, 2) if kms_ef > 0 else 0.0
-                    v_perc = (tax_ef * f_perc) / 100.0
-                    tot_emp = (tax_ef - v_perc) - f_gas - (f_mb + f_cred)
+                    try:
+                        tax_ef = max(0.0, f_tax_f - f_tax_i)
+                        kms_ef = max(0, f_kms_f - f_kms_i)
+                        fat_km = round(tax_ef / kms_ef, 2) if kms_ef > 0 else 0.0
+                        v_perc = (tax_ef * f_perc) / 100.0
+                        tot_emp = (tax_ef - v_perc) - f_gas - (f_mb + f_cred)
 
-                    supabase.table("folhas_diarias").insert({
-                        "data": str(f_data),
-                        "turno": f_turno,
-                        "licenca_viatura": f_lic,
-                        "motorista_email": f_user,
-                        "taximetro_marcava": f_tax_i,
-                        "taximetro_marca": f_tax_f,
-                        "kms_marcava": int(f_kms_i),
-                        "kms_marca": int(f_kms_f),
-                        "percentagem_aplicada": f_perc,
-                        "valor_percentagem": v_perc,
-                        "combustivel_litros": f_lit,
-                        "combustivel_euros": f_gas,
-                        "mb": f_mb,
-                        "creditos": f_cred,
-                        "mb_creditos": f_mb + f_cred,
-                        "faturado_por_km": fat_km,
-                        "justificacao_km_baixo": f_just_km.strip() or None,
-                        "total_empresa": tot_emp,
-                        "alteracao_manual": bool(f_just_i.strip()),
-                        "justificacao_alteracao": f_just_i.strip() or None
-                    }).execute()
-                    st.success("Folha criada com sucesso!")
-                    st.rerun()
+                        supabase.table("folhas_diarias").insert({
+                            "data": str(f_data),
+                            "turno": f_turno,
+                            "licenca_viatura": f_lic,
+                            "motorista_email": f_user,
+                            "taximetro_marcava": f_tax_i,
+                            "taximetro_marca": f_tax_f,
+                            "kms_marcava": int(f_kms_i),
+                            "kms_marca": int(f_kms_f),
+                            "percentagem_aplicada": f_perc,
+                            "valor_percentagem": v_perc,
+                            "combustivel_litros": f_lit,
+                            "combustivel_euros": f_gas,
+                            "mb": f_mb,
+                            "creditos": f_cred,
+                            "mb_creditos": f_mb + f_cred,
+                            "faturado_por_km": fat_km,
+                            "justificacao_km_baixo": f_just_km.strip() or None,
+                            "total_empresa": tot_emp,
+                            "alteracao_manual": bool(f_just_i.strip()),
+                            "justificacao_alteracao": f_just_i.strip() or None
+                        }).execute()
+                        st.success("Folha criada com sucesso!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao criar folha: {e}")
 
         res_f = supabase.table("folhas_diarias").select("*").order("data", desc=True).order("id", desc=True).execute()
         df_f = pd.DataFrame(res_f.data) if res_f.data else pd.DataFrame()
@@ -647,36 +650,39 @@ elif opcao == "Área de Gestão":
                     m_just_km = st.text_input("Justificação €/km baixo", value=str(reg_f.get("justificacao_km_baixo") or ""))
 
                     if st.form_submit_button("Atualizar Folha"):
-                        tax_ef = max(0.0, m_tax_f - m_tax_i)
-                        kms_ef = max(0, m_kms_f - m_kms_i)
-                        fat_km = round(tax_ef / kms_ef, 2) if kms_ef > 0 else 0.0
-                        v_perc = (tax_ef * m_perc) / 100.0
-                        tot_emp = (tax_ef - v_perc) - m_gas - (m_mb + m_cred)
+                        try:
+                            tax_ef = max(0.0, m_tax_f - m_tax_i)
+                            kms_ef = max(0, m_kms_f - m_kms_i)
+                            fat_km = round(tax_ef / kms_ef, 2) if kms_ef > 0 else 0.0
+                            v_perc = (tax_ef * m_perc) / 100.0
+                            tot_emp = (tax_ef - v_perc) - m_gas - (m_mb + m_cred)
 
-                        supabase.table("folhas_diarias").update({
-                            "data": str(m_data),
-                            "turno": m_turno,
-                            "licenca_viatura": m_lic.strip(),
-                            "motorista_email": m_user.strip(),
-                            "taximetro_marcava": m_tax_i,
-                            "taximetro_marca": m_tax_f,
-                            "kms_marcava": int(m_kms_i),
-                            "kms_marca": int(m_kms_f),
-                            "percentagem_aplicada": m_perc,
-                            "valor_percentagem": v_perc,
-                            "combustivel_litros": m_lit,
-                            "combustivel_euros": m_gas,
-                            "mb": m_mb,
-                            "creditos": m_cred,
-                            "mb_creditos": m_mb + m_cred,
-                            "faturado_por_km": fat_km,
-                            "justificacao_km_baixo": m_just_km.strip() or None,
-                            "total_empresa": tot_emp,
-                            "alteracao_manual": bool(m_just_i.strip()),
-                            "justificacao_alteracao": m_just_i.strip() or None
-                        }).eq("id", int(id_sel)).execute()
-                        st.success(f"Folha #{id_sel} atualizada!")
-                        st.rerun()
+                            supabase.table("folhas_diarias").update({
+                                "data": str(m_data),
+                                "turno": m_turno,
+                                "licenca_viatura": m_lic.strip(),
+                                "motorista_email": m_user.strip(),
+                                "taximetro_marcava": m_tax_i,
+                                "taximetro_marca": m_tax_f,
+                                "kms_marcava": int(m_kms_i),
+                                "kms_marca": int(m_kms_f),
+                                "percentagem_aplicada": m_perc,
+                                "valor_percentagem": v_perc,
+                                "combustivel_litros": m_lit,
+                                "combustivel_euros": m_gas,
+                                "mb": m_mb,
+                                "creditos": m_cred,
+                                "mb_creditos": m_mb + m_cred,
+                                "faturado_por_km": fat_km,
+                                "justificacao_km_baixo": m_just_km.strip() or None,
+                                "total_empresa": tot_emp,
+                                "alteracao_manual": bool(m_just_i.strip()),
+                                "justificacao_alteracao": m_just_i.strip() or None
+                            }).eq("id", int(id_sel)).execute()
+                            st.success(f"Folha #{id_sel} atualizada!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Erro ao atualizar folha: {e}")
 
         if acao_folha == "Eliminar":
             st.subheader("Eliminar Folha Diária")
@@ -686,9 +692,12 @@ elif opcao == "Área de Gestão":
                 st.dataframe(df_f[["id", "data", "turno", "licenca_viatura", "motorista_email", "total_empresa"]], use_container_width=True)
                 id_del = st.selectbox("Selecionar ID a eliminar", df_f["id"].tolist(), key="del_fid")
                 if st.button("Confirmar Eliminação da Folha"):
-                    supabase.table("folhas_diarias").delete().eq("id", int(id_del)).execute()
-                    st.success(f"Folha #{id_del} eliminada!")
-                    st.rerun()
+                    try:
+                        supabase.table("folhas_diarias").delete().eq("id", int(id_del)).execute()
+                        st.success(f"Folha #{id_del} eliminada!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao eliminar folha: {e}")
 
     # --- TAB 3: VEÍCULOS (CRIAR / MODIFICAR / ELIMINAR) ---
     with tab_viaturas:
@@ -714,19 +723,22 @@ elif opcao == "Área de Gestão":
                     if not nova_licenca.strip():
                         st.error("O número da licença é obrigatório!")
                     else:
-                        supabase.table("viaturas").insert({
-                            "licenca": nova_licenca.strip(),
-                            "matricula": nova_matricula.strip() or None,
-                            "data_matricula": str(nova_data_matricula) if nova_data_matricula else None,
-                            "marca": nova_marca.strip() or None,
-                            "modelo": nova_modelo.strip() or None,
-                            "data_revisao_extintor": str(nova_data_extintor) if nova_data_extintor else None,
-                            "data_inspecao": str(nova_data_inspecao) if nova_data_inspecao else None,
-                            "data_revisao_taximetro": str(nova_data_taximetro) if nova_data_taximetro else None,
-                            "ativa": nova_ativa
-                        }).execute()
-                        st.success(f"Licença '{nova_licenca.strip()}' registada!")
-                        st.rerun()
+                        try:
+                            supabase.table("viaturas").insert({
+                                "licenca": nova_licenca.strip(),
+                                "matricula": nova_matricula.strip() or None,
+                                "data_matricula": str(nova_data_matricula) if nova_data_matricula else None,
+                                "marca": nova_marca.strip() or None,
+                                "modelo": nova_modelo.strip() or None,
+                                "data_revisao_extintor": str(nova_data_extintor) if nova_data_extintor else None,
+                                "data_inspecao": str(nova_data_inspecao) if nova_data_inspecao else None,
+                                "data_revisao_taximetro": str(nova_data_taximetro) if nova_data_taximetro else None,
+                                "ativa": nova_ativa
+                            }).execute()
+                            st.success(f"Licença '{nova_licenca.strip()}' registada!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Erro ao registar viatura: {e}")
 
         res_v = supabase.table("viaturas").select("*").order("licenca", desc=False).execute()
         df_v = pd.DataFrame(res_v.data) if res_v.data else pd.DataFrame()
@@ -762,18 +774,21 @@ elif opcao == "Área de Gestão":
                         m_dt_tax = st.date_input("Validade / Próx. Revisão Taxímetro", value=parse_dt(reg_v.get("data_revisao_taximetro")))
 
                     if st.form_submit_button("Atualizar Viatura"):
-                        supabase.table("viaturas").update({
-                            "matricula": m_matricula.strip() or None,
-                            "data_matricula": str(m_dt_mat) if m_dt_mat else None,
-                            "marca": m_marca.strip() or None,
-                            "modelo": m_modelo.strip() or None,
-                            "data_revisao_extintor": str(m_dt_ext) if m_dt_ext else None,
-                            "data_inspecao": str(m_dt_insp) if m_dt_insp else None,
-                            "data_revisao_taximetro": str(m_dt_tax) if m_dt_tax else None,
-                            "ativa": m_ativa
-                        }).eq("licenca", lic_sel).execute()
-                        st.success(f"Licença '{lic_sel}' atualizada!")
-                        st.rerun()
+                        try:
+                            supabase.table("viaturas").update({
+                                "matricula": m_matricula.strip() or None,
+                                "data_matricula": str(m_dt_mat) if m_dt_mat else None,
+                                "marca": m_marca.strip() or None,
+                                "modelo": m_modelo.strip() or None,
+                                "data_revisao_extintor": str(m_dt_ext) if m_dt_ext else None,
+                                "data_inspecao": str(m_dt_insp) if m_dt_insp else None,
+                                "data_revisao_taximetro": str(m_dt_tax) if m_dt_tax else None,
+                                "ativa": m_ativa
+                            }).eq("licenca", lic_sel).execute()
+                            st.success(f"Licença '{lic_sel}' atualizada!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Erro ao atualizar viatura: {e}")
 
         if acao_v == "Eliminar":
             st.subheader("Eliminar Licença / Viatura")
@@ -783,9 +798,12 @@ elif opcao == "Área de Gestão":
                 st.dataframe(df_v, use_container_width=True)
                 lic_del = st.selectbox("Selecionar Licença a eliminar", df_v["licenca"].tolist(), key="del_vlic")
                 if st.button("Confirmar Eliminação da Viatura"):
-                    supabase.table("viaturas").delete().eq("licenca", lic_del).execute()
-                    st.success(f"Licença '{lic_del}' eliminada!")
-                    st.rerun()
+                    try:
+                        supabase.table("viaturas").delete().eq("licenca", lic_del).execute()
+                        st.success(f"Licença '{lic_del}' eliminada!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao eliminar viatura: {e}")
 
     # --- TAB 4: MOTORISTAS (CRIAR / MODIFICAR / ELIMINAR) ---
     with tab_motoristas:
@@ -810,16 +828,19 @@ elif opcao == "Área de Gestão":
                     elif not re.match(r"^[A-Za-z0-9]+$", p_clean):
                         st.error("A Password deve conter apenas letras e números.")
                     else:
-                        supabase.table("motoristas").insert({
-                            "email": u_clean,
-                            "password": p_clean,
-                            "nome": novo_nome.strip(),
-                            "percentagem": nova_perc,
-                            "is_admin": is_adm,
-                            "ativo": True
-                        }).execute()
-                        st.success(f"Motorista '{u_clean}' criado com sucesso!")
-                        st.rerun()
+                        try:
+                            supabase.table("motoristas").insert({
+                                "email": u_clean,
+                                "password": p_clean,
+                                "nome": novo_nome.strip(),
+                                "percentagem": nova_perc,
+                                "is_admin": is_adm,
+                                "ativo": True
+                            }).execute()
+                            st.success(f"Motorista '{u_clean}' criado com sucesso!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Erro ao criar motorista: {e}")
 
         res_m = supabase.table("motoristas").select("*").order("email", desc=False).execute()
         df_m = pd.DataFrame(res_m.data) if res_m.data else pd.DataFrame()
@@ -845,15 +866,18 @@ elif opcao == "Área de Gestão":
                         if not re.match(r"^[A-Za-z0-9]+$", p_clean):
                             st.error("A Password deve conter apenas letras e números.")
                         else:
-                            supabase.table("motoristas").update({
-                                "nome": m_nome.strip(),
-                                "password": p_clean,
-                                "percentagem": m_perc,
-                                "is_admin": m_adm,
-                                "ativo": m_ativo
-                            }).eq("email", user_sel).execute()
-                            st.success(f"Motorista '{user_sel}' atualizado!")
-                            st.rerun()
+                            try:
+                                supabase.table("motoristas").update({
+                                    "nome": m_nome.strip(),
+                                    "password": p_clean,
+                                    "percentagem": m_perc,
+                                    "is_admin": m_adm,
+                                    "ativo": m_ativo
+                                }).eq("email", user_sel).execute()
+                                st.success(f"Motorista '{user_sel}' atualizado!")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Erro ao atualizar motorista: {e}")
 
         if acao_m == "Eliminar":
             st.subheader("Eliminar Motorista")
@@ -865,6 +889,9 @@ elif opcao == "Área de Gestão":
                 if user_del == st.session_state.user_email:
                     st.warning("Não é recomendado eliminar o utilizador com que está atualmente ligado.")
                 if st.button("Confirmar Eliminação do Motorista"):
-                    supabase.table("motoristas").delete().eq("email", user_del).execute()
-                    st.success(f"Motorista '{user_del}' eliminado!")
-                    st.rerun()
+                    try:
+                        supabase.table("motoristas").delete().eq("email", user_del).execute()
+                        st.success(f"Motorista '{user_del}' eliminado!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao eliminar motorista: {e}")
