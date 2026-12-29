@@ -60,8 +60,22 @@ if opcao == "Folha Diária":
         st.warning("Nenhuma licença/viatura registada na base de dados.")
         st.stop()
         
-    licenca_sel = st.selectbox("Selecione a Licença da Viatura", licencas)
+    licenca_sel = st.selectbox(
+        "Selecione a Licença da Viatura",
+        licencas,
+        index=None,
+        placeholder="Escolha uma licença..."
+    )
     
+    data_jornada = st.date_input(
+        "Data da Jornada",
+        value=None
+    )
+    
+    if not licenca_sel or not data_jornada:
+        st.info("Por favor, selecione a **Licença da Viatura** e a **Data da Jornada** para carregar os dados.")
+        st.stop()
+        
     folha_anterior = supabase.table("folhas_diarias")\
         .select("*")\
         .eq("licenca_viatura", licenca_sel)\
@@ -71,8 +85,6 @@ if opcao == "Folha Diária":
     
     ult_taximetro = folha_anterior.data[0]["taximetro_marca"] if folha_anterior.data else 0
     ult_kms = folha_anterior.data[0]["kms_marca"] if folha_anterior.data else 0
-    
-    data_jornada = st.date_input("Data da Jornada", datetime.date.today())
     
     st.subheader("Valores do Taxímetro & Quilometragem")
     
@@ -110,19 +122,45 @@ if opcao == "Folha Diária":
     tax_efectuado = max(0.0, (tax_final or 0.0) - tax_inicial) if tax_final is not None else 0.0
     kms_efectuado = max(0.0, (kms_final or 0.0) - kms_inicial) if kms_final is not None else 0.0
     
+    faturado_por_km = (tax_efectuado / kms_efectuado) if kms_efectuado > 0 else 0.0
+    
     st.write(f"**Taxímetro Efectuado:** {tax_efectuado:.2f} €")
     st.write(f"**Kms Efectuados:** {kms_efectuado:.1f} km")
+    st.write(f"**Valor Faturado por Km:** {faturado_por_km:.2f} € / km")
+    
+    alerta_km_baixo = (kms_efectuado > 0 and faturado_por_km < 0.70)
+    justificacao_km_baixo = ""
+    if alerta_km_baixo:
+        st.warning("Faturação por km percorrido muito baixo, por favor coloque uma justificação no campo abaixo:")
+        justificacao_km_baixo = st.text_area("Justificação obrigatória (Faturação por km abaixo de 0,70 €):")
     
     st.subheader("Deduções e Abastecimento")
-    perc_motorista = st.number_input("Percentagem Motorista (%)", value=float(st.session_state.percentagem))
+    perc_motorista = float(st.session_state.percentagem)
+    st.number_input(
+        "Percentagem Motorista (%) — Apenas informativo",
+        value=perc_motorista,
+        disabled=True
+    )
     valor_perc = (tax_efectuado * perc_motorista) / 100.0
     resto = tax_efectuado - valor_perc
     
     litros_gas = st.number_input("Litros Combustível", value=0.0)
     valor_gas = st.number_input("Valor Combustível (€)", value=0.0)
-    mb_creditos = st.number_input("Total MB / Créditos (€)", value=0.0)
     
-    total_empresa = resto - valor_gas - mb_creditos
+    col_mb, col_cred = st.columns(2)
+    with col_mb:
+        valor_mb = st.number_input("Total Multibanco (MB) (€)", value=0.0)
+    with col_cred:
+        valor_creditos = st.number_input("Total Créditos (€)", value=0.0)
+        
+    total_mb_creditos = valor_mb + valor_creditos
+    
+    if tax_efectuado > 0 and total_mb_creditos > tax_efectuado:
+        st.error(f"Atenção: O total de MB + Créditos ({total_mb_creditos:.2f} €) é superior à faturação diária ({tax_efectuado:.2f} €)!")
+    elif tax_efectuado == 0 and total_mb_creditos > 0:
+        st.error(f"Atenção: O total de MB + Créditos ({total_mb_creditos:.2f} €) é superior à faturação diária (0.00 €)!")
+    
+    total_empresa = resto - valor_gas - total_mb_creditos
     
     st.markdown(f"### **TOTAL ENVELOPE (Empresa): {total_empresa:.2f} €**")
     
@@ -131,6 +169,8 @@ if opcao == "Folha Diária":
             st.error("É obrigatório preencher o Taxímetro Final e os Kms Finais!")
         elif alterar_iniciais and not justificacao.strip():
             st.error("É obrigatório indicar uma justificação para alterar os valores iniciais!")
+        elif alerta_km_baixo and not justificacao_km_baixo.strip():
+            st.error("É obrigatório preencher a justificação para faturação por km abaixo de 0,70 €!")
         else:
             nova_folha = {
                 "data": str(data_jornada),
@@ -144,10 +184,14 @@ if opcao == "Folha Diária":
                 "valor_percentagem": valor_perc,
                 "combustivel_litros": litros_gas,
                 "combustivel_euros": valor_gas,
-                "mb_creditos": mb_creditos,
+                "mb": valor_mb,
+                "creditos": valor_creditos,
+                "mb_creditos": total_mb_creditos,
+                "faturado_por_km": round(faturado_por_km, 2),
+                "justificacao_km_baixo": justificacao_km_baixo.strip() if alerta_km_baixo else None,
                 "total_empresa": total_empresa,
                 "alteracao_manual": alterar_iniciais,
-                "justificacao_alteracao": justificacao
+                "justificacao_alteracao": justificacao.strip() if alterar_iniciais else None
             }
             supabase.table("folhas_diarias").insert(nova_folha).execute()
             st.success("Folha gravada com sucesso!")
@@ -167,12 +211,14 @@ Efectuado    : {tax_efectuado:.2f} €
 Kms Iniciais : {kms_inicial}
 Kms Finais   : {kms_final}
 Kms Percor.  : {kms_efectuado:.1f}
+Fatur./Km    : {faturado_por_km:.2f} €/km
 ------------------------------
 Soma Taxim.  : {tax_efectuado:.2f} €
 Perc. ({perc_motorista}%) : -{valor_perc:.2f} €
 Resto        : {resto:.2f} €
 Gasóleo      : -{valor_gas:.2f} €
-MB/Créditos  : -{mb_creditos:.2f} €
+Multibanco   : -{valor_mb:.2f} €
+Créditos     : -{valor_creditos:.2f} €
 ------------------------------
 TOTAL ENVEL. : {total_empresa:.2f} €
 =============================="""
@@ -220,7 +266,12 @@ elif opcao == "Histórico Pessoal":
     
     if res.data:
         df = pd.DataFrame(res.data)
-        st.dataframe(df[["data", "licenca_viatura", "taximetro_efectuado", "kms_efectuado", "total_empresa"]])
+        colunas_ver = [
+            "data", "licenca_viatura", "taximetro_efectuado",
+            "kms_efectuado", "faturado_por_km", "mb", "creditos", "total_empresa"
+        ]
+        colunas_existentes = [c for c in colunas_ver if c in df.columns]
+        st.dataframe(df[colunas_existentes])
     else:
         st.info("Sem registos guardados.")
 
@@ -294,3 +345,4 @@ elif opcao == "Área de Gestão":
                 supabase.table("folhas_diarias").delete().eq("id", id_eliminar).execute()
                 st.success(f"Registo {id_eliminar} eliminado com sucesso!")
                 st.rerun()
+                
