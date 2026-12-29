@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 from supabase import create_client, Client
 import datetime
+import streamlit.components.v1 as components
 
 # --- CONFIGURAÇÃO DO SUPABASE ---
 SUPABASE_URL = "https://pglljnfbiiobttpoqbid.supabase.co"
@@ -133,33 +134,40 @@ if opcao == "Folha Diária":
             supabase.table("folhas_diarias").insert(nova_folha).execute()
             st.success("Folha gravada com sucesso!")
             
-            st.subheader("Talão para Impressora Térmica (58mm)")
-            texto_talao = f"""
-==============================
-      AUTO TÁXIS B&B
-==============================
-Data: {data_jornada}
-Viatura: {licenca_sel}
-Motorista: {st.session_state.user_email}
-------------------------------
-Tax. Inicial : {tax_inicial}
-Tax. Final   : {tax_final}
-Efectuado    : {tax_efectuado:.2f} €
-------------------------------
-Kms Iniciais : {kms_inicial}
-Kms Finais   : {kms_final}
-Kms Percor.  : {kms_efectuado:.1f}
-------------------------------
-Soma Taxim.  : {tax_efectuado:.2f} €
-Perc. ({perc_motorista}%) : -{valor_perc:.2f} €
-Resto        : {resto:.2f} €
-Gasóleo      : -{valor_gas:.2f} €
-MB/Créditos  : -{mb_creditos:.2f} €
-------------------------------
-TOTAL ENVEL. : {total_empresa:.2f} €
-==============================
-            """
-            st.code(texto_talao)
+st.subheader("Talão para Impressora Térmica (58mm)")
+st.code(texto_talao)
+
+# Botão para imprimir APENAS o talão em formato 58mm
+talao_html = f"""
+<script>
+function imprimirTalao() {{
+    var janela = window.open('', '', 'width=300,height=600');
+    janela.document.write('<html><head><title>Talão ATBB</title>');
+    janela.document.write('<style>');
+    janela.document.write('@page {{ size: 58mm auto; margin: 0; }}');
+    janela.document.write('body {{ font-family: monospace; font-size: 12px; width: 58mm; margin: 0; padding: 4px; white-space: pre; }}');
+    janela.document.write('</style></head><body>');
+    janela.document.write(`{texto_talao}`);
+    janela.document.write('</body></html>');
+    janela.document.close();
+    janela.focus();
+    setTimeout(function() {{ janela.print(); janela.close(); }}, 250);
+}}
+</script>
+<button onclick="imprimirTalao()" style="
+    background-color: #0068c9;
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    font-size: 15px;
+    border-radius: 6px;
+    cursor: pointer;
+    width: 100%;
+">
+    🖨️ Imprimir Talão (58mm)
+</button>
+"""
+components.html(talao_html, height=60)
 
 # --- 2. HISTÓRICO DO MOTORISTA ---
 elif opcao == "Histórico Pessoal":
