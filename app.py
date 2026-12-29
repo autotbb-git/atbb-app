@@ -28,9 +28,9 @@ Tax. Inicial : {tax_i:.2f} €
 Tax. Final   : {tax_f:.2f} €
 Efectuado    : {tax_ef:.2f} €
 ------------------------------
-Kms Iniciais : {kms_i:.1f}
-Kms Finais   : {kms_f:.1f}
-Kms Percor.  : {kms_ef:.1f}
+Kms Iniciais : {kms_i:.0f}
+Kms Finais   : {kms_f:.0f}
+Kms Percor.  : {kms_ef:.0f}
 Fatur./Km    : {fat_km:.2f} €/km
 ------------------------------
 Soma Taxim.  : {tax_ef:.2f} €
@@ -154,10 +154,10 @@ if opcao == "Folha Diária":
 
         tax_i = float(reg.get("taximetro_marcava", 0) or 0)
         tax_f = float(reg.get("taximetro_marca", 0) or 0)
-        kms_i = float(reg.get("kms_marcava", 0) or 0)
-        kms_f = float(reg.get("kms_marca", 0) or 0)
+        kms_i = int(round(float(reg.get("kms_marcava", 0) or 0)))
+        kms_f = int(round(float(reg.get("kms_marca", 0) or 0)))
         tax_ef = float(reg.get("taximetro_efectuado", max(0.0, tax_f - tax_i)) or 0)
-        kms_ef = float(reg.get("kms_efectuado", max(0.0, kms_f - kms_i)) or 0)
+        kms_ef = int(round(float(reg.get("kms_efectuado", max(0, kms_f - kms_i)) or 0)))
         fat_km = float(reg.get("faturado_por_km", (tax_ef / kms_ef if kms_ef > 0 else 0.0)) or 0)
         perc = float(reg.get("percentagem_aplicada", 0) or 0)
         v_perc = float(reg.get("valor_percentagem", 0) or 0)
@@ -172,16 +172,16 @@ if opcao == "Folha Diária":
         col1, col2 = st.columns(2)
         with col1:
             st.number_input("Taxímetro MARCAVA (Inicial)", value=tax_i, disabled=True, key="ro_tax_i")
-            st.number_input("Kms do Carro MARCAVA (Inicial)", value=kms_i, disabled=True, key="ro_kms_i")
+            st.number_input("Kms do Carro MARCAVA (Inicial)", value=kms_i, step=1, format="%d", disabled=True, key="ro_kms_i")
         with col2:
             st.number_input("Taxímetro MARCA (Final)", value=tax_f, disabled=True, key="ro_tax_f")
-            st.number_input("Kms do Carro MARCA (Final)", value=kms_f, disabled=True, key="ro_kms_f")
+            st.number_input("Kms do Carro MARCA (Final)", value=kms_f, step=1, format="%d", disabled=True, key="ro_kms_f")
 
         if reg.get("justificacao_alteracao"):
             st.text_area("Justificação (Alteração dos valores iniciais)", value=reg["justificacao_alteracao"], disabled=True, key="ro_just_i")
 
         st.write(f"**Taxímetro Efectuado:** {tax_ef:.2f} €")
-        st.write(f"**Kms Efectuados:** {kms_ef:.1f} km")
+        st.write(f"**Kms Efectuados:** {kms_ef:.0f} km")
         st.write(f"**Valor Faturado por Km:** {fat_km:.2f} € / km")
 
         if reg.get("justificacao_km_baixo"):
@@ -224,12 +224,12 @@ if opcao == "Folha Diária":
     reg_post = res_posterior.data[0] if res_posterior.data else None
 
     ult_taximetro = float(reg_ant["taximetro_marca"]) if reg_ant else None
-    ult_kms = float(reg_ant["kms_marca"]) if reg_ant else None
+    ult_kms = int(round(float(reg_ant["kms_marca"]))) if reg_ant else None
 
     if reg_ant:
-        st.caption(f"Registo anterior encontrado em **{reg_ant['data']}** (Kms finais: {reg_ant['kms_marca']} | Taxímetro final: {reg_ant['taximetro_marca']})")
+        st.caption(f"Registo anterior encontrado em **{reg_ant['data']}** (Kms finais: {int(round(float(reg_ant['kms_marca'])))} | Taxímetro final: {float(reg_ant['taximetro_marca']):.2f} €)")
     if reg_post:
-        st.caption(f"Registo posterior encontrado em **{reg_post['data']}** (Kms iniciais: {reg_post['kms_marcava']} | Taxímetro inicial: {reg_post['taximetro_marcava']})")
+        st.caption(f"Registo posterior encontrado em **{reg_post['data']}** (Kms iniciais: {int(round(float(reg_post['kms_marcava'])))} | Taxímetro inicial: {float(reg_post['taximetro_marcava']):.2f} €)")
 
     st.subheader("Valores do Taxímetro & Quilometragem")
 
@@ -253,6 +253,8 @@ if opcao == "Folha Diária":
         kms_inicial = st.number_input(
             "Kms do Carro MARCAVA (Inicial)",
             value=ult_kms,
+            step=1,
+            format="%d",
             placeholder="Insira os kms iniciais",
             disabled=iniciais_bloqueados
         )
@@ -266,6 +268,8 @@ if opcao == "Folha Diária":
         kms_final = st.number_input(
             "Kms do Carro MARCA (Final)",
             value=None,
+            step=1,
+            format="%d",
             placeholder="Insira os kms finais"
         )
         
@@ -273,7 +277,7 @@ if opcao == "Folha Diária":
         justificacao = st.text_area("Justificação obrigatória para alteração dos dados iniciais:")
     
     tax_efectuado = max(0.0, tax_final - tax_inicial) if (tax_final is not None and tax_inicial is not None) else 0.0
-    kms_efectuado = max(0.0, kms_final - kms_inicial) if (kms_final is not None and kms_inicial is not None) else 0.0
+    kms_efectuado = max(0, kms_final - kms_inicial) if (kms_final is not None and kms_inicial is not None) else 0
     
     faturado_por_km = (tax_efectuado / kms_efectuado) if kms_efectuado > 0 else 0.0
 
@@ -282,19 +286,19 @@ if opcao == "Folha Diária":
     erro_kms_posterior = False
 
     if kms_inicial is not None and reg_ant is not None:
-        kms_ant_final = float(reg_ant["kms_marca"])
+        kms_ant_final = int(round(float(reg_ant["kms_marca"])))
         if kms_inicial < kms_ant_final:
             erro_kms_anterior = True
-            st.error(f"Atenção: Os Kms Iniciais ({kms_inicial:.1f}) são inferiores aos Kms Finais do registo anterior em {reg_ant['data']} ({kms_ant_final:.1f})!")
+            st.error(f"Atenção: Os Kms Iniciais ({kms_inicial:.0f}) são inferiores aos Kms Finais do registo anterior em {reg_ant['data']} ({kms_ant_final:.0f})!")
 
     if kms_final is not None and reg_post is not None:
-        kms_post_inicial = float(reg_post["kms_marcava"])
+        kms_post_inicial = int(round(float(reg_post["kms_marcava"])))
         if kms_final > kms_post_inicial:
             erro_kms_posterior = True
-            st.error(f"Atenção: Os Kms Finais ({kms_final:.1f}) são superiores aos Kms Iniciais do registo posterior em {reg_post['data']} ({kms_post_inicial:.1f})!")
+            st.error(f"Atenção: Os Kms Finais ({kms_final:.0f}) são superiores aos Kms Iniciais do registo posterior em {reg_post['data']} ({kms_post_inicial:.0f})!")
     
     st.write(f"**Taxímetro Efectuado:** {tax_efectuado:.2f} €")
-    st.write(f"**Kms Efectuados:** {kms_efectuado:.1f} km")
+    st.write(f"**Kms Efectuados:** {kms_efectuado:.0f} km")
     st.write(f"**Valor Faturado por Km:** {faturado_por_km:.2f} € / km")
     
     alerta_km_baixo = (kms_efectuado > 0 and faturado_por_km < 0.70)
@@ -356,8 +360,8 @@ if opcao == "Folha Diária":
                 "licenca_viatura": licenca_sel,
                 "taximetro_marcava": tax_inicial,
                 "taximetro_marca": tax_final,
-                "kms_marcava": kms_inicial,
-                "kms_marca": kms_final,
+                "kms_marcava": int(kms_inicial),
+                "kms_marca": int(kms_final),
                 "percentagem_aplicada": perc_motorista,
                 "valor_percentagem": valor_perc,
                 "combustivel_litros": litros_gas,
