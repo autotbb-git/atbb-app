@@ -4,6 +4,7 @@ import pandas as pd
 from supabase import create_client, Client
 import datetime
 import re
+import json
 from io import BytesIO
 
 # --- CONFIGURAÇÃO DO SUPABASE ---
@@ -138,67 +139,100 @@ def ler_ficheiro_importacao(uploaded_file) -> pd.DataFrame:
         return pd.read_csv(BytesIO(raw), sep=sep)
     return pd.read_csv(uploaded_file)
 
-# --- FUNÇÃO PARA GERAR TALÃO 58MM ---
-def mostrar_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp):
+# --- FUNÇÕES PARA TALÃO 58MM (BOTÃO POR CIMA + POUCO PAPEL) ---
+def construir_texto_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp) -> str:
     motorista_label = formatar_motorista(user_id)
-    st.subheader("Talão para Impressora Térmica (58mm)")
-    texto_talao = f"""==============================
-      AUTO TÁXIS B&B
-==============================
-Data: {data_j}
-Viatura: {licenca}
-Motorista: {motorista_label}
-------------------------------
-Tax. Inicial : {tax_i:.2f} €
-Tax. Final   : {tax_f:.2f} €
-Efectuado    : {tax_ef:.2f} €
-------------------------------
-Kms Iniciais : {kms_i:.0f}
-Kms Finais   : {kms_f:.0f}
-Kms Percor.  : {kms_ef:.0f}
-Fatur./Km    : {fat_km:.2f} €/km
-------------------------------
-Soma Taxim.  : {tax_ef:.2f} €
-Perc. ({perc:.2f}%) : -{v_perc:.2f} €
-Resto        : {resto:.2f} €
-Gasóleo      : -{v_gas:.2f} €
-Multibanco   : -{v_mb:.2f} €
-Créditos     : -{v_cred:.2f} €
-------------------------------
-TOTAL ENVEL. : {tot_emp:.2f} €
-=============================="""
-    st.code(texto_talao)
+    return (
+        "AUTO TAXIS B&B\n"
+        f"Data:{data_j} Lic:{licenca}\n"
+        f"Mot:{motorista_label}\n"
+        "------------------------\n"
+        f"Tax I:{tax_i:.2f} F:{tax_f:.2f}\n"
+        f"Efectuado: {tax_ef:.2f} EUR\n"
+        f"Kms I:{kms_i:.0f} F:{kms_f:.0f}\n"
+        f"Kms:{kms_ef:.0f} ({fat_km:.2f}/km)\n"
+        "------------------------\n"
+        f"Perc({perc:.0f}%): -{v_perc:.2f}\n"
+        f"Resto: {resto:.2f}\n"
+        f"Gasoleo: -{v_gas:.2f}\n"
+        f"MB: -{v_mb:.2f} Cred:-{v_cred:.2f}\n"
+        "------------------------\n"
+        f"TOTAL ENV: {tot_emp:.2f} EUR"
+    )
 
+def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str = "print"):
+    payload_js = json.dumps(texto_talao)
     talao_html = f"""
     <script>
-    function imprimirTalao() {{
+    function imprimir_{key_prefix}() {{
+        var txt = {payload_js};
         var janela = window.open('', '', 'width=300,height=600');
-        janela.document.write('<html><head><title>Talão ATBB</title>');
+        janela.document.write('<html><head><title>ATBB</title>');
         janela.document.write('<style>');
         janela.document.write('@page {{ size: 58mm auto; margin: 0; }}');
-        janela.document.write('body {{ font-family: monospace; font-size: 12px; width: 58mm; margin: 0; padding: 4px; white-space: pre; }}');
+        janela.document.write('body {{ font-family: monospace; font-size: 10.5px; line-height: 1.22; width: 54mm; margin: 0; padding: 2mm; white-space: pre-wrap; word-break: break-word; }}');
         janela.document.write('</style></head><body>');
-        janela.document.write(`{texto_talao}`);
+        janela.document.write(txt.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'));
         janela.document.write('</body></html>');
         janela.document.close();
         janela.focus();
-        setTimeout(function() {{ janela.print(); janela.close(); }}, 250);
+        setTimeout(function() {{ janela.print(); janela.close(); }}, 200);
     }}
     </script>
-    <button onclick="imprimirTalao()" style="
-        background-color: #0068c9;
+    <button onclick="imprimir_{key_prefix}()" style="
+        background-color: #0f766e;
         color: white;
         border: none;
-        padding: 12px 18px;
-        font-size: 16px;
-        border-radius: 8px;
+        padding: 14px 18px;
+        font-size: 17px;
+        font-weight: 700;
+        border-radius: 10px;
         cursor: pointer;
         width: 100%;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.18);
     ">
-        🖨️ Imprimir Talão (58mm)
+        🖨️ {titulo}
     </button>
     """
-    components.html(talao_html, height=68)
+    components.html(talao_html, height=74)
+    st.code(texto_talao, language=None)
+
+def mostrar_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp, key_prefix="talao"):
+    texto_talao = construir_texto_talao(
+        data_j, licenca, user_id, tax_i, tax_f, tax_ef,
+        kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp
+    )
+    render_bloco_impressao_58mm("IMPRIMIR TALÃO (58mm)", texto_talao, key_prefix=key_prefix)
+
+def construir_resumo_semana_58mm(registos: list[dict], user_id: str, data_inicio: datetime.date, data_fim: datetime.date) -> str:
+    motorista_label = formatar_motorista(user_id)
+    linhas = [
+        "AUTO TAXIS B&B - SEMANA",
+        f"Mot:{motorista_label}",
+        f"{data_inicio} a {data_fim}",
+        "------------------------",
+    ]
+    tot_tax = 0.0
+    tot_kms = 0
+    tot_env = 0.0
+    for r in registos:
+        d = str(r.get("data") or "")[:10]
+        lic = str(r.get("licenca_viatura") or "")
+        tax_ef = float(r.get("taximetro_efectuado") or max(0.0, float(r.get("taximetro_marca") or 0) - float(r.get("taximetro_marcava") or 0)))
+        kms_ef = int(round(float(r.get("kms_efectuado") or max(0, float(r.get("kms_marca") or 0) - float(r.get("kms_marcava") or 0)))))
+        env = float(r.get("total_empresa") or 0)
+        tot_tax += tax_ef
+        tot_kms += kms_ef
+        tot_env += env
+        linhas.append(f"{d} L{lic} T:{tax_ef:.0f} E:{env:.0f}")
+    linhas.extend([
+        "------------------------",
+        f"Registos: {len(registos)}",
+        f"Tax.Total: {tot_tax:.2f} EUR",
+        f"Kms.Total: {tot_kms}",
+        f"Env.Total: {tot_env:.2f} EUR",
+    ])
+    return "\n".join(linhas)
 
 # --- AUTENTICAÇÃO COM UTILIZADOR/ID E PASSWORD ---
 if "user_email" not in st.session_state:
@@ -209,6 +243,8 @@ if "nav_opcao" not in st.session_state:
     st.session_state.nav_opcao = "Menu"
 if "motoristas_mapa" not in st.session_state:
     st.session_state.motoristas_mapa = {}
+if "ultimo_talao" not in st.session_state:
+    st.session_state.ultimo_talao = None
 
 if not st.session_state.user_email:
     st.subheader("Entrar")
@@ -236,6 +272,7 @@ if not st.session_state.user_email:
                     st.session_state.is_admin = reg_m.get("is_admin", False)
                     st.session_state.percentagem = reg_m.get("percentagem", 35)
                     st.session_state.nav_opcao = "Menu"
+                    st.session_state.ultimo_talao = None
                     st.rerun()
                 else:
                     st.error("Password incorreta.")
@@ -258,17 +295,21 @@ if opcao == "Menu":
             st.session_state.user_email = None
             st.session_state.is_admin = False
             st.session_state.nav_opcao = "Menu"
+            st.session_state.ultimo_talao = None
             st.rerun()
 
     st.divider()
     if st.button("📝 Registo Diário", use_container_width=True, type="primary"):
+        st.session_state.ultimo_talao = None
         st.session_state.nav_opcao = "Folha Diária"
         st.rerun()
     if st.button("📄 Histórico", use_container_width=True):
+        st.session_state.ultimo_talao = None
         st.session_state.nav_opcao = "Histórico Pessoal"
         st.rerun()
     if st.session_state.is_admin:
         if st.button("⚙️ Área de Gestão", use_container_width=True):
+            st.session_state.ultimo_talao = None
             st.session_state.nav_opcao = "Área de Gestão"
             st.rerun()
     st.stop()
@@ -276,6 +317,7 @@ if opcao == "Menu":
 col_voltar, col_motorista = st.columns([1.4, 2.6])
 with col_voltar:
     if st.button("← Menu", use_container_width=True):
+        st.session_state.ultimo_talao = None
         st.session_state.nav_opcao = "Menu"
         st.rerun()
 with col_motorista:
@@ -285,6 +327,18 @@ st.divider()
 
 # --- 1. PREENCHIMENTO / CONSULTA DA FOLHA DIÁRIA ---
 if opcao == "Folha Diária":
+    if st.session_state.ultimo_talao:
+        st.success("Registo gravado com sucesso! Pronto para imprimir.")
+        render_bloco_impressao_58mm(
+            "IMPRIMIR TALÃO (58mm)",
+            st.session_state.ultimo_talao,
+            key_prefix="pos_gravacao"
+        )
+        if st.button("➕ Novo Registo", use_container_width=True, type="primary"):
+            st.session_state.ultimo_talao = None
+            st.rerun()
+        st.stop()
+
     st.header("Registo de Folha Diária")
 
     viaturas_res = supabase.table("viaturas").select("licenca, ativa").execute()
@@ -354,6 +408,13 @@ if opcao == "Folha Diária":
         v_cred = float(reg.get("creditos", 0) or 0)
         tot_emp = float(reg.get("total_empresa", 0) or 0)
 
+        mostrar_talao(
+            data_str, licenca_sel, reg.get("motorista_email", ""),
+            tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef,
+            fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp,
+            key_prefix=f"ro_{reg['id']}"
+        )
+
         st.subheader("Taxímetro & Quilómetros (Leitura)")
         col1, col2 = st.columns(2)
         with col1:
@@ -385,8 +446,6 @@ if opcao == "Folha Diária":
             st.number_input("Total Créditos (€)", value=v_cred, disabled=True, key="ro_cred")
 
         st.markdown(f"### **TOTAL ENVELOPE (Empresa): {tot_emp:.2f} €**")
-
-        mostrar_talao(data_str, licenca_sel, reg.get("motorista_email", ""), tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp)
         st.stop()
 
     res_anterior = supabase.table("folhas_diarias")\
@@ -556,20 +615,32 @@ if opcao == "Folha Diária":
                 "justificacao_alteracao": justificacao.strip() if alterar_iniciais else None
             }
             supabase.table("folhas_diarias").insert(nova_folha).execute()
-            st.success("Folha gravada com sucesso!")
-            mostrar_talao(data_str, licenca_sel, st.session_state.user_email, tax_inicial, tax_final, tax_efectuado, kms_inicial, kms_final, kms_efectuado, faturado_por_km, perc_motorista, valor_perc, resto, valor_gas, valor_mb, valor_creditos, total_empresa)
+            st.session_state.ultimo_talao = construir_texto_talao(
+                data_str, licenca_sel, st.session_state.user_email,
+                tax_inicial, tax_final, tax_efectuado, kms_inicial, kms_final, kms_efectuado,
+                faturado_por_km, perc_motorista, valor_perc, resto, valor_gas, valor_mb, valor_creditos, total_empresa
+            )
+            st.rerun()
 
-# --- 2. HISTÓRICO DO MOTORISTA ---
+# --- 2. HISTÓRICO DO MOTORISTA (ÚLTIMA SEMANA) ---
 elif opcao == "Histórico Pessoal":
-    st.header("Histórico de Registos")
+    st.header("Histórico — Última Semana")
+    data_fim = datetime.date.today()
+    data_inicio = data_fim - datetime.timedelta(days=7)
+
     res = supabase.table("folhas_diarias")\
         .select("*")\
         .eq("motorista_email", st.session_state.user_email)\
+        .gte("data", str(data_inicio))\
+        .lte("data", str(data_fim))\
         .order("data", desc=True)\
         .order("id", desc=True)\
         .execute()
 
     if res.data:
+        texto_semana = construir_resumo_semana_58mm(res.data, st.session_state.user_email, data_inicio, data_fim)
+        render_bloco_impressao_58mm("IMPRIMIR ÚLTIMA SEMANA (58mm)", texto_semana, key_prefix="semana")
+
         df = pd.DataFrame(res.data)
         if "motorista_email" in df.columns:
             df["motorista"] = df["motorista_email"].apply(formatar_motorista)
@@ -580,7 +651,7 @@ elif opcao == "Histórico Pessoal":
         colunas_existentes = [c for c in colunas_ver if c in df.columns]
         st.dataframe(df[colunas_existentes], use_container_width=True)
     else:
-        st.info("Sem registos guardados.")
+        st.info(f"Sem registos entre {data_inicio} e {data_fim}.")
 
 # --- 3. ÁREA EXCLUSIVA DE GESTÃO (ADMIN) ---
 elif opcao == "Área de Gestão":
