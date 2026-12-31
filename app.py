@@ -42,11 +42,12 @@ st.markdown("""
         max-width: 720px;
     }
 
-    /* Título compacto (evita cobrir o ecrã em 60-70 anos / telemóvel) */
-    h1 {
-        font-size: 1.45rem !important;
-        line-height: 1.2 !important;
-        margin-bottom: 0.15rem !important;
+    /* Cabeçalho da empresa (apenas segunda linha, a negrito) */
+    .brand-title {
+        font-size: 1.3rem !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        margin: 0 0 0.35rem 0 !important;
     }
 
     /* Botões grandes para toque fácil */
@@ -58,8 +59,8 @@ st.markdown("""
     }
 
     @media (max-width: 600px) {
-        h1 {
-            font-size: 1.25rem !important;
+        .brand-title {
+            font-size: 1.18rem !important;
         }
         div.stButton > button {
             min-height: 3.35rem;
@@ -69,10 +70,30 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.title("ATBB — Táxis")
-st.caption("Auto Táxis Barros e Barbosa")
+st.markdown('<p class="brand-title">Auto Táxis Barros e Barbosa</p>', unsafe_allow_html=True)
 
 # --- HELPERS ---
+def carregar_mapa_motoristas() -> dict[str, str]:
+    try:
+        res = supabase.table("motoristas").select("email, nome").execute()
+        mapa = {}
+        for m in (res.data or []):
+            codigo = str(m.get("email") or "").strip()
+            nome = str(m.get("nome") or "").strip()
+            if codigo:
+                mapa[codigo] = nome
+        return mapa
+    except Exception:
+        return {}
+
+def formatar_motorista(codigo: str | None, mapa_nomes: dict[str, str] | None = None) -> str:
+    cod = str(codigo or "").strip()
+    if not cod:
+        return ""
+    mapa = mapa_nomes if mapa_nomes is not None else st.session_state.get("motoristas_mapa", {})
+    nome = str(mapa.get(cod) or "").strip()
+    return f"{nome} ({cod})" if nome else cod
+
 def limpar_df_para_supabase(df: pd.DataFrame, tabela: str) -> list[dict]:
     df_clean = df.copy()
     df_clean = df_clean.where(pd.notnull(df_clean), None)
@@ -119,13 +140,14 @@ def ler_ficheiro_importacao(uploaded_file) -> pd.DataFrame:
 
 # --- FUNÇÃO PARA GERAR TALÃO 58MM ---
 def mostrar_talao(data_j, turno, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp):
+    motorista_label = formatar_motorista(user_id)
     st.subheader("Talão para Impressora Térmica (58mm)")
     texto_talao = f"""==============================
       AUTO TÁXIS B&B
 ==============================
 Data: {data_j} | Turno: {turno}
 Viatura: {licenca}
-Motorista: {user_id}
+Motorista: {motorista_label}
 ------------------------------
 Tax. Inicial : {tax_i:.2f} €
 Tax. Final   : {tax_f:.2f} €
@@ -185,6 +207,8 @@ if "is_admin" not in st.session_state:
     st.session_state.is_admin = False
 if "nav_opcao" not in st.session_state:
     st.session_state.nav_opcao = "Folha Diária"
+if "motoristas_mapa" not in st.session_state:
+    st.session_state.motoristas_mapa = {}
 
 if not st.session_state.user_email:
     st.subheader("Entrar")
@@ -203,6 +227,11 @@ if not st.session_state.user_email:
                 if not reg_m.get("ativo", True):
                     st.error("Este utilizador está inativo. Contacte a gestão.")
                 elif senha_clean == str(reg_m.get("password") or ""):
+                    mapa = carregar_mapa_motoristas()
+                    nome_atual = str(reg_m.get("nome") or "").strip()
+                    if nome_atual:
+                        mapa[user_clean] = nome_atual
+                    st.session_state.motoristas_mapa = mapa
                     st.session_state.user_email = user_clean
                     st.session_state.is_admin = reg_m.get("is_admin", False)
                     st.session_state.percentagem = reg_m.get("percentagem", 35)
@@ -214,10 +243,13 @@ if not st.session_state.user_email:
                 st.error("Utilizador / ID não encontrado. Contacte a gestão.")
     st.stop()
 
+if not st.session_state.motoristas_mapa:
+    st.session_state.motoristas_mapa = carregar_mapa_motoristas()
+
 # --- NAVEGAÇÃO PRINCIPAL POR BOTÕES GRANDES ---
 col_info, col_sair = st.columns([3, 1])
 with col_info:
-    st.caption(f"Motorista: **{st.session_state.user_email}**")
+    st.caption(f"Motorista: **{formatar_motorista(st.session_state.user_email)}**")
 with col_sair:
     if st.button("Sair", use_container_width=True):
         st.session_state.user_email = None
@@ -294,7 +326,7 @@ if opcao == "Folha Diária":
 
     if res_existentes.data:
         opcoes_dia = ["➕ Registar Novo Turno"] + [
-            f"👁️ Consultar #{r['id']} | Turno: {r.get('turno', 'unico')} ({r.get('motorista_email', '')})"
+            f"👁️ Consultar #{r['id']} | Turno: {r.get('turno', 'unico')} ({formatar_motorista(r.get('motorista_email', ''))})"
             for r in res_existentes.data
         ]
         st.info(f"Existem **{len(res_existentes.data)}** registo(s) gravado(s) para a licença **{licenca_sel}** em **{data_str}**.")
@@ -306,7 +338,7 @@ if opcao == "Folha Diária":
 
     if modo_acao == "consultar" and reg_consultar is not None:
         reg = reg_consultar
-        st.caption(f"A visualizar registo **#{reg['id']}** — Turno: **{reg.get('turno', 'unico')}** — Motorista: **{reg.get('motorista_email', '')}** (apenas leitura).")
+        st.caption(f"A visualizar registo **#{reg['id']}** — Turno: **{reg.get('turno', 'unico')}** — Motorista: **{formatar_motorista(reg.get('motorista_email', ''))}** (apenas leitura).")
 
         tax_i = float(reg.get("taximetro_marcava", 0) or 0)
         tax_f = float(reg.get("taximetro_marca", 0) or 0)
@@ -544,8 +576,10 @@ elif opcao == "Histórico Pessoal":
 
     if res.data:
         df = pd.DataFrame(res.data)
+        if "motorista_email" in df.columns:
+            df["motorista"] = df["motorista_email"].apply(formatar_motorista)
         colunas_ver = [
-            "data", "turno", "licenca_viatura", "taximetro_efectuado",
+            "data", "turno", "licenca_viatura", "motorista", "taximetro_efectuado",
             "kms_efectuado", "faturado_por_km", "mb", "creditos", "total_empresa"
         ]
         colunas_existentes = [c for c in colunas_ver if c in df.columns]
@@ -621,6 +655,7 @@ elif opcao == "Área de Gestão":
                         st.warning("O ficheiro não contém linhas válidas.")
                     else:
                         supabase.table(tabela_imp).upsert(payload, on_conflict=conflito_col).execute()
+                        st.session_state.motoristas_mapa = carregar_mapa_motoristas()
                         st.success(f"Importação concluída: {len(payload)} registo(s).")
                         st.rerun()
             except Exception as e:
@@ -631,7 +666,7 @@ elif opcao == "Área de Gestão":
 
         viaturas_all = supabase.table("viaturas").select("licenca").execute()
         licencas_all = [v["licenca"] for v in viaturas_all.data]
-        motoristas_all = supabase.table("motoristas").select("email").execute()
+        motoristas_all = supabase.table("motoristas").select("email, nome").execute()
         users_all = [m["email"] for m in motoristas_all.data]
 
         if acao_folha == "Criar":
@@ -640,7 +675,11 @@ elif opcao == "Área de Gestão":
                 f_data = st.date_input("Data", value=datetime.date.today())
                 f_turno = st.selectbox("Turno", ["unico", "manha", "tarde", "noite"])
                 f_lic = st.selectbox("Licença", licencas_all if licencas_all else [""])
-                f_user = st.selectbox("Motorista (Utilizador/ID)", users_all if users_all else [st.session_state.user_email])
+                f_user = st.selectbox(
+                    "Motorista",
+                    users_all if users_all else [st.session_state.user_email],
+                    format_func=formatar_motorista
+                )
                 c1, c2 = st.columns(2)
                 with c1:
                     f_tax_i = st.number_input("Taxímetro Inicial (€)", value=0.0, step=0.01)
@@ -700,7 +739,9 @@ elif opcao == "Área de Gestão":
             if df_f.empty:
                 st.info("Sem folhas registadas.")
             else:
-                st.dataframe(df_f[["id", "data", "turno", "licenca_viatura", "motorista_email", "total_empresa"]], use_container_width=True)
+                df_f_view = df_f.copy()
+                df_f_view["motorista"] = df_f_view["motorista_email"].apply(formatar_motorista)
+                st.dataframe(df_f_view[["id", "data", "turno", "licenca_viatura", "motorista", "total_empresa"]], use_container_width=True)
                 ids_f = df_f["id"].tolist()
                 id_sel = st.selectbox("Selecionar ID da Folha", ids_f, key="mod_fid")
                 reg_f = df_f[df_f["id"] == id_sel].iloc[0].to_dict()
@@ -711,7 +752,7 @@ elif opcao == "Área de Gestão":
                     t_idx = turnos_op.index(reg_f.get("turno")) if reg_f.get("turno") in turnos_op else 0
                     m_turno = st.selectbox("Turno", turnos_op, index=t_idx)
                     m_lic = st.text_input("Licença", value=str(reg_f.get("licenca_viatura") or ""))
-                    m_user = st.text_input("Motorista", value=str(reg_f.get("motorista_email") or ""))
+                    m_user = st.text_input("Motorista (código)", value=str(reg_f.get("motorista_email") or ""))
                     c1, c2 = st.columns(2)
                     with c1:
                         m_tax_i = st.number_input("Taxímetro Inicial (€)", value=float(reg_f.get("taximetro_marcava") or 0), step=0.01)
@@ -767,7 +808,9 @@ elif opcao == "Área de Gestão":
             if df_f.empty:
                 st.info("Sem folhas registadas.")
             else:
-                st.dataframe(df_f[["id", "data", "turno", "licenca_viatura", "motorista_email", "total_empresa"]], use_container_width=True)
+                df_f_view = df_f.copy()
+                df_f_view["motorista"] = df_f_view["motorista_email"].apply(formatar_motorista)
+                st.dataframe(df_f_view[["id", "data", "turno", "licenca_viatura", "motorista", "total_empresa"]], use_container_width=True)
                 id_del = st.selectbox("Selecionar ID a eliminar", df_f["id"].tolist(), key="del_fid")
                 if st.button("Confirmar Eliminação da Folha"):
                     try:
@@ -913,6 +956,7 @@ elif opcao == "Área de Gestão":
                                 "is_admin": is_adm,
                                 "ativo": True
                             }).execute()
+                            st.session_state.motoristas_mapa = carregar_mapa_motoristas()
                             st.success(f"Motorista '{u_clean}' criado com sucesso!")
                             st.rerun()
                         except Exception as e:
@@ -950,6 +994,7 @@ elif opcao == "Área de Gestão":
                                     "is_admin": m_adm,
                                     "ativo": m_ativo
                                 }).eq("email", user_sel).execute()
+                                st.session_state.motoristas_mapa = carregar_mapa_motoristas()
                                 st.success(f"Motorista '{user_sel}' atualizado!")
                                 st.rerun()
                             except Exception as e:
@@ -967,6 +1012,7 @@ elif opcao == "Área de Gestão":
                 if st.button("Confirmar Eliminação do Motorista"):
                     try:
                         supabase.table("motoristas").delete().eq("email", user_del).execute()
+                        st.session_state.motoristas_mapa = carregar_mapa_motoristas()
                         st.success(f"Motorista '{user_del}' eliminado!")
                         st.rerun()
                     except Exception as e:
