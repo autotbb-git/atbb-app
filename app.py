@@ -160,8 +160,10 @@ def construir_texto_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i,
         f"TOTAL ENV: {tot_emp:.2f} EUR"
     )
 
-def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str = "print"):
+def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str = "print", bloqueado: bool = False):
     payload_js = json.dumps(texto_talao)
+    disabled_attr = "disabled" if bloqueado else ""
+    bg_color = "#94a3b8" if bloqueado else "#0f766e"
     talao_html = f"""
     <script>
     function imprimir_{key_prefix}() {{
@@ -170,7 +172,7 @@ def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str =
         janela.document.write('<html><head><title>ATBB</title>');
         janela.document.write('<style>');
         janela.document.write('@page {{ size: 58mm auto; margin: 0; }}');
-        janela.document.write('body {{ font-family: monospace; font-size: 10.5px; line-height: 1.22; width: 54mm; margin: 0; padding: 2mm; white-space: pre-wrap; word-break: break-word; }}');
+        janela.document.write('body {{ font-family: monospace; font-size: 9.5px; line-height: 1.2; width: 54mm; margin: 0; padding: 1.5mm; white-space: pre-wrap; word-break: break-word; }}');
         janela.document.write('</style></head><body>');
         janela.document.write(txt.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'));
         janela.document.write('</body></html>');
@@ -179,15 +181,15 @@ def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str =
         setTimeout(function() {{ janela.print(); janela.close(); }}, 200);
     }}
     </script>
-    <button onclick="imprimir_{key_prefix}()" style="
-        background-color: #0f766e;
+    <button {disabled_attr} onclick="imprimir_{key_prefix}()" style="
+        background-color: {bg_color};
         color: white;
         border: none;
         padding: 14px 18px;
-        font-size: 17px;
+        font-size: 16.5px;
         font-weight: 700;
         border-radius: 10px;
-        cursor: pointer;
+        cursor: {'not-allowed' if bloqueado else 'pointer'};
         width: 100%;
         box-shadow: 0 2px 6px rgba(0,0,0,0.18);
     ">
@@ -209,28 +211,70 @@ def construir_resumo_semana_58mm(registos: list[dict], user_id: str, data_inicio
     linhas = [
         "AUTO TAXIS B&B - SEMANA",
         f"Mot:{motorista_label}",
-        f"{data_inicio} a {data_fim}",
+        f"Inicio:{data_inicio}",
+        f"Fim   :{data_fim}",
         "------------------------",
     ]
     tot_tax = 0.0
+    tot_perc = 0.0
+    tot_resto = 0.0
+    tot_lit = 0.0
+    tot_gas = 0.0
+    tot_mb = 0.0
+    tot_cred = 0.0
     tot_kms = 0
     tot_env = 0.0
+
     for r in registos:
         d = str(r.get("data") or "")[:10]
         lic = str(r.get("licenca_viatura") or "")
-        tax_ef = float(r.get("taximetro_efectuado") or max(0.0, float(r.get("taximetro_marca") or 0) - float(r.get("taximetro_marcava") or 0)))
-        kms_ef = int(round(float(r.get("kms_efectuado") or max(0, float(r.get("kms_marca") or 0) - float(r.get("kms_marcava") or 0)))))
-        env = float(r.get("total_empresa") or 0)
+        tax_i = float(r.get("taximetro_marcava") or 0)
+        tax_f = float(r.get("taximetro_marca") or 0)
+        tax_ef = float(r.get("taximetro_efectuado") or max(0.0, tax_f - tax_i))
+        kms_i = int(round(float(r.get("kms_marcava") or 0)))
+        kms_f = int(round(float(r.get("kms_marca") or 0)))
+        kms_ef = int(round(float(r.get("kms_efectuado") or max(0, kms_f - kms_i))))
+        fat_km = float(r.get("faturado_por_km") or (tax_ef / kms_ef if kms_ef > 0 else 0.0))
+        perc = float(r.get("percentagem_aplicada") or 0)
+        v_perc = float(r.get("valor_percentagem") or (tax_ef * perc / 100.0))
+        resto = tax_ef - v_perc
+        lit = float(r.get("combustivel_litros") or 0)
+        gas = float(r.get("combustivel_euros") or 0)
+        mb = float(r.get("mb") or 0)
+        cred = float(r.get("creditos") or 0)
+        env = float(r.get("total_empresa") or (resto - gas - mb - cred))
+
         tot_tax += tax_ef
+        tot_perc += v_perc
+        tot_resto += resto
+        tot_lit += lit
+        tot_gas += gas
+        tot_mb += mb
+        tot_cred += cred
         tot_kms += kms_ef
         tot_env += env
-        linhas.append(f"{d} L{lic} T:{tax_ef:.0f} E:{env:.0f}")
+
+        linhas.extend([
+            f"[{d}] Lic:{lic}",
+            f"Tax:{tax_i:.2f}->{tax_f:.2f}={tax_ef:.2f}",
+            f"Kms:{kms_i}->{kms_f}={kms_ef} ({fat_km:.2f}/km)",
+            f"Perc({perc:.0f}%):-{v_perc:.2f} Resto:{resto:.2f}",
+            f"Gas:{lit:.1f}L (-{gas:.2f})",
+            f"MB:-{mb:.2f} Cred:-{cred:.2f}",
+            f"ENV DIA: {env:.2f} EUR",
+            "------------------------",
+        ])
+
     linhas.extend([
-        "------------------------",
-        f"Registos: {len(registos)}",
-        f"Tax.Total: {tot_tax:.2f} EUR",
-        f"Kms.Total: {tot_kms}",
-        f"Env.Total: {tot_env:.2f} EUR",
+        f"Registos : {len(registos)}",
+        f"Tax.Efect: {tot_tax:.2f} EUR",
+        f"Kms.Efect: {tot_kms} km",
+        f"Perc.Tot : -{tot_perc:.2f}",
+        f"Resto.Tot: {tot_resto:.2f}",
+        f"Gas.Tot  : {tot_lit:.1f}L (-{tot_gas:.2f})",
+        f"MB.Tot   : -{tot_mb:.2f}",
+        f"Cred.Tot : -{tot_cred:.2f}",
+        f"TOTAL ENV: {tot_env:.2f} EUR",
     ])
     return "\n".join(linhas)
 
@@ -622,11 +666,27 @@ if opcao == "Folha Diária":
             )
             st.rerun()
 
-# --- 2. HISTÓRICO DO MOTORISTA (ÚLTIMA SEMANA) ---
+# --- 2. HISTÓRICO DO MOTORISTA (ÚLTIMA SEMANA / MÁX. 7 DIAS) ---
 elif opcao == "Histórico Pessoal":
     st.header("Histórico — Última Semana")
-    data_fim = datetime.date.today()
-    data_inicio = data_fim - datetime.timedelta(days=7)
+    hoje = datetime.date.today()
+
+    col_di, col_df = st.columns(2)
+    with col_di:
+        data_inicio = st.date_input("Data de Início", value=hoje - datetime.timedelta(days=6), key="hist_di")
+    with col_df:
+        data_fim = st.date_input("Data de Fim", value=hoje, key="hist_df")
+
+    intervalo_invalido = data_fim < data_inicio
+    dias_intervalo = (data_fim - data_inicio).days + 1
+    bloqueio_7_dias = (not intervalo_invalido) and (dias_intervalo > 7)
+
+    if intervalo_invalido:
+        st.error("A Data de Fim não pode ser anterior à Data de Início.")
+    elif bloqueio_7_dias:
+        st.error(f"Regra de bloqueio: o período selecionado tem {dias_intervalo} dias. Só é permitida a impressão até 7 dias.")
+    else:
+        st.caption(f"Período válido: **{data_inicio}** a **{data_fim}** ({dias_intervalo} dia(s) / máx. 7).")
 
     res = supabase.table("folhas_diarias")\
         .select("*")\
@@ -639,14 +699,20 @@ elif opcao == "Histórico Pessoal":
 
     if res.data:
         texto_semana = construir_resumo_semana_58mm(res.data, st.session_state.user_email, data_inicio, data_fim)
-        render_bloco_impressao_58mm("IMPRIMIR ÚLTIMA SEMANA (58mm)", texto_semana, key_prefix="semana")
+        render_bloco_impressao_58mm(
+            "IMPRIMIR ÚLTIMA SEMANA (58mm)",
+            texto_semana,
+            key_prefix="semana",
+            bloqueado=(intervalo_invalido or bloqueio_7_dias)
+        )
 
         df = pd.DataFrame(res.data)
         if "motorista_email" in df.columns:
             df["motorista"] = df["motorista_email"].apply(formatar_motorista)
         colunas_ver = [
             "data", "licenca_viatura", "motorista", "taximetro_efectuado",
-            "kms_efectuado", "faturado_por_km", "mb", "creditos", "total_empresa"
+            "kms_efectuado", "faturado_por_km", "combustivel_litros",
+            "combustivel_euros", "mb", "creditos", "total_empresa"
         ]
         colunas_existentes = [c for c in colunas_ver if c in df.columns]
         st.dataframe(df[colunas_existentes], use_container_width=True)
