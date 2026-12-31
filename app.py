@@ -16,6 +16,62 @@ def init_supabase() -> Client:
 
 supabase = init_supabase()
 
+# --- ESTILO E DADOS DO MANUAL (ATBB) ---
+st.set_page_config(
+    page_title="ATBB - Registo de Jornada",
+    layout="centered",
+    initial_sidebar_state="collapsed"
+)
+
+st.markdown("""
+<style>
+    /* Tentar ocultar barras/ícones nativos do Streamlit na app */
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    header[data-testid="stHeader"] {display: none;}
+    [data-testid="stToolbar"] {display: none !important;}
+    [data-testid="stDecoration"] {display: none !important;}
+    .stDeployButton {display: none !important;}
+
+    /* Compactar contentor para ecrãs de telemóvel */
+    .block-container {
+        padding-top: 1rem !important;
+        padding-bottom: 2rem !important;
+        padding-left: 0.85rem !important;
+        padding-right: 0.85rem !important;
+        max-width: 720px;
+    }
+
+    /* Título compacto (evita cobrir o ecrã em 60-70 anos / telemóvel) */
+    h1 {
+        font-size: 1.45rem !important;
+        line-height: 1.2 !important;
+        margin-bottom: 0.15rem !important;
+    }
+
+    /* Botões grandes para toque fácil */
+    div.stButton > button {
+        min-height: 3.1rem;
+        font-size: 1.05rem !important;
+        font-weight: 600 !important;
+        border-radius: 10px !important;
+    }
+
+    @media (max-width: 600px) {
+        h1 {
+            font-size: 1.25rem !important;
+        }
+        div.stButton > button {
+            min-height: 3.35rem;
+            font-size: 1.08rem !important;
+        }
+    }
+</style>
+""", unsafe_allow_html=True)
+
+st.title("ATBB — Táxis")
+st.caption("Auto Táxis Barros e Barbosa")
+
 # --- HELPERS ---
 def limpar_df_para_supabase(df: pd.DataFrame, tabela: str) -> list[dict]:
     df_clean = df.copy()
@@ -111,34 +167,31 @@ TOTAL ENVEL. : {tot_emp:.2f} €
         background-color: #0068c9;
         color: white;
         border: none;
-        padding: 10px 18px;
-        font-size: 15px;
-        border-radius: 6px;
+        padding: 12px 18px;
+        font-size: 16px;
+        border-radius: 8px;
         cursor: pointer;
         width: 100%;
     ">
         🖨️ Imprimir Talão (58mm)
     </button>
     """
-    components.html(talao_html, height=60)
-
-# --- ESTILO E DADOS DO MANUAL (ATBB) ---
-st.set_page_config(page_title="ATBB - Registo de Jornada", layout="centered")
-st.title("Auto Táxis Barros e Barbosa")
-st.caption("Sistema de Gestão de Folhas Diárias")
+    components.html(talao_html, height=68)
 
 # --- AUTENTICAÇÃO COM UTILIZADOR/ID E PASSWORD ---
 if "user_email" not in st.session_state:
     st.session_state.user_email = None
 if "is_admin" not in st.session_state:
     st.session_state.is_admin = False
+if "nav_opcao" not in st.session_state:
+    st.session_state.nav_opcao = "Folha Diária"
 
 if not st.session_state.user_email:
-    st.subheader("Login Motorista / Gestão")
+    st.subheader("Entrar")
     user_id = st.text_input("Utilizador / ID do Motorista")
     senha = st.text_input("Password / PIN", type="password")
 
-    if st.button("Entrar"):
+    if st.button("Entrar", use_container_width=True):
         user_clean = user_id.strip()
         senha_clean = senha.strip()
         if not user_clean or not senha_clean:
@@ -153,6 +206,7 @@ if not st.session_state.user_email:
                     st.session_state.user_email = user_clean
                     st.session_state.is_admin = reg_m.get("is_admin", False)
                     st.session_state.percentagem = reg_m.get("percentagem", 35)
+                    st.session_state.nav_opcao = "Folha Diária"
                     st.rerun()
                 else:
                     st.error("Password incorreta.")
@@ -160,18 +214,44 @@ if not st.session_state.user_email:
                 st.error("Utilizador / ID não encontrado. Contacte a gestão.")
     st.stop()
 
-# --- MENU PRINCIPAL (ÁREA DE GESTÃO RESTRITA A ADMINISTRADORES) ---
-st.sidebar.write(f"Conectado como: **{st.session_state.user_email}**")
-if st.sidebar.button("Sair"):
-    st.session_state.user_email = None
-    st.session_state.is_admin = False
-    st.rerun()
+# --- NAVEGAÇÃO PRINCIPAL POR BOTÕES GRANDES ---
+col_info, col_sair = st.columns([3, 1])
+with col_info:
+    st.caption(f"Motorista: **{st.session_state.user_email}**")
+with col_sair:
+    if st.button("Sair", use_container_width=True):
+        st.session_state.user_email = None
+        st.session_state.is_admin = False
+        st.session_state.nav_opcao = "Folha Diária"
+        st.rerun()
 
-opcoes_menu = ["Folha Diária", "Histórico Pessoal"]
 if st.session_state.is_admin:
-    opcoes_menu.append("Área de Gestão")
+    b1, b2, b3 = st.columns(3)
+    with b1:
+        if st.button("📝 Registo Diário", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Folha Diária" else "secondary"):
+            st.session_state.nav_opcao = "Folha Diária"
+            st.rerun()
+    with b2:
+        if st.button("📄 Histórico", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Histórico Pessoal" else "secondary"):
+            st.session_state.nav_opcao = "Histórico Pessoal"
+            st.rerun()
+    with b3:
+        if st.button("⚙️ Gestão", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Área de Gestão" else "secondary"):
+            st.session_state.nav_opcao = "Área de Gestão"
+            st.rerun()
+else:
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("📝 Registo Diário", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Folha Diária" else "secondary"):
+            st.session_state.nav_opcao = "Folha Diária"
+            st.rerun()
+    with b2:
+        if st.button("📄 Histórico", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Histórico Pessoal" else "secondary"):
+            st.session_state.nav_opcao = "Histórico Pessoal"
+            st.rerun()
 
-opcao = st.sidebar.radio("Navegação", opcoes_menu)
+opcao = st.session_state.nav_opcao
+st.divider()
 
 # --- 1. PREENCHIMENTO / CONSULTA DA FOLHA DIÁRIA ---
 if opcao == "Folha Diária":
@@ -197,7 +277,7 @@ if opcao == "Folha Diária":
     )
 
     if not licenca_sel or not data_jornada:
-        st.info("Por favor, selecione a **Licença da Viatura** e a **Data da Jornada** para carregar os dados.")
+        st.info("Escolha a **Licença** e a **Data** para começar.")
         st.stop()
 
     data_str = str(data_jornada)
@@ -245,14 +325,14 @@ if opcao == "Folha Diária":
         tot_emp = float(reg.get("total_empresa", 0) or 0)
         turno_reg = str(reg.get("turno", "unico"))
 
-        st.subheader("Valores do Taxímetro & Quilometragem (Apenas Leitura)")
+        st.subheader("Taxímetro & Quilómetros (Leitura)")
         col1, col2 = st.columns(2)
         with col1:
             st.number_input("Taxímetro MARCAVA (Inicial)", value=tax_i, disabled=True, key="ro_tax_i")
-            st.number_input("Kms do Carro MARCAVA (Inicial)", value=kms_i, step=1, format="%d", disabled=True, key="ro_kms_i")
+            st.number_input("Kms MARCAVA (Inicial)", value=kms_i, step=1, format="%d", disabled=True, key="ro_kms_i")
         with col2:
             st.number_input("Taxímetro MARCA (Final)", value=tax_f, disabled=True, key="ro_tax_f")
-            st.number_input("Kms do Carro MARCA (Final)", value=kms_f, step=1, format="%d", disabled=True, key="ro_kms_f")
+            st.number_input("Kms MARCA (Final)", value=kms_f, step=1, format="%d", disabled=True, key="ro_kms_f")
 
         if reg.get("justificacao_alteracao"):
             st.text_area("Justificação (Alteração dos valores iniciais)", value=reg["justificacao_alteracao"], disabled=True, key="ro_just_i")
@@ -264,7 +344,7 @@ if opcao == "Folha Diária":
         if reg.get("justificacao_km_baixo"):
             st.text_area("Justificação (Faturação por km abaixo de 0,70 €)", value=reg["justificacao_km_baixo"], disabled=True, key="ro_just_km")
 
-        st.subheader("Deduções e Abastecimento (Apenas Leitura)")
+        st.subheader("Deduções e Abastecimento (Leitura)")
         st.number_input("Percentagem Motorista (%) — Apenas informativo", value=perc, disabled=True, key="ro_perc")
         st.number_input("Litros Combustível", value=litros, disabled=True, key="ro_lit")
         st.number_input("Valor Combustível (€)", value=v_gas, disabled=True, key="ro_gas")
@@ -307,9 +387,9 @@ if opcao == "Folha Diária":
     turno_sel = st.selectbox("Turno", ["unico", "manha", "tarde", "noite"], index=0)
 
     if reg_ant:
-        st.caption(f"Registo anterior encontrado em **{reg_ant['data']}** (Turno: {reg_ant.get('turno', 'unico')} | Kms finais: {int(round(float(reg_ant['kms_marca'])))} | Taxímetro final: {float(reg_ant['taximetro_marca']):.2f} €)")
+        st.caption(f"Registo anterior: **{reg_ant['data']}** ({reg_ant.get('turno', 'unico')} | Kms: {int(round(float(reg_ant['kms_marca'])))} | Tax.: {float(reg_ant['taximetro_marca']):.2f} €)")
     if reg_post:
-        st.caption(f"Registo posterior encontrado em **{reg_post['data']}** (Turno: {reg_post.get('turno', 'unico')} | Kms iniciais: {int(round(float(reg_post['kms_marcava'])))} | Taxímetro inicial: {float(reg_post['taximetro_marcava']):.2f} €)")
+        st.caption(f"Registo posterior: **{reg_post['data']}** ({reg_post.get('turno', 'unico')} | Kms: {int(round(float(reg_post['kms_marcava'])))} | Tax.: {float(reg_post['taximetro_marcava']):.2f} €)")
 
     st.subheader("Valores do Taxímetro & Quilometragem")
 
@@ -327,15 +407,15 @@ if opcao == "Folha Diária":
         tax_inicial = st.number_input(
             "Taxímetro MARCAVA (Inicial)",
             value=ult_taximetro,
-            placeholder="Insira o valor inicial",
+            placeholder="Valor inicial",
             disabled=iniciais_bloqueados
         )
         kms_inicial = st.number_input(
-            "Kms do Carro MARCAVA (Inicial)",
+            "Kms MARCAVA (Inicial)",
             value=ult_kms,
             step=1,
             format="%d",
-            placeholder="Insira os kms iniciais",
+            placeholder="Kms iniciais",
             disabled=iniciais_bloqueados
         )
 
@@ -343,14 +423,14 @@ if opcao == "Folha Diária":
         tax_final = st.number_input(
             "Taxímetro MARCA (Final)",
             value=None,
-            placeholder="Insira o valor final"
+            placeholder="Valor final"
         )
         kms_final = st.number_input(
-            "Kms do Carro MARCA (Final)",
+            "Kms MARCA (Final)",
             value=None,
             step=1,
             format="%d",
-            placeholder="Insira os kms finais"
+            placeholder="Kms finais"
         )
 
     if alterar_iniciais:
@@ -367,13 +447,13 @@ if opcao == "Folha Diária":
         kms_ant_final = int(round(float(reg_ant["kms_marca"])))
         if kms_inicial < kms_ant_final:
             erro_kms_anterior = True
-            st.error(f"Atenção: Os Kms Iniciais ({kms_inicial:.0f}) são inferiores aos Kms Finais do registo anterior em {reg_ant['data']} ({kms_ant_final:.0f})!")
+            st.error(f"Kms Iniciais ({kms_inicial:.0f}) inferiores aos Kms Finais de {reg_ant['data']} ({kms_ant_final:.0f}).")
 
     if kms_final is not None and reg_post is not None:
         kms_post_inicial = int(round(float(reg_post["kms_marcava"])))
         if kms_final > kms_post_inicial:
             erro_kms_posterior = True
-            st.error(f"Atenção: Os Kms Finais ({kms_final:.0f}) são superiores aos Kms Iniciais do registo posterior em {reg_post['data']} ({kms_post_inicial:.0f})!")
+            st.error(f"Kms Finais ({kms_final:.0f}) superiores aos Kms Iniciais de {reg_post['data']} ({kms_post_inicial:.0f}).")
 
     st.write(f"**Taxímetro Efectuado:** {tax_efectuado:.2f} €")
     st.write(f"**Kms Efectuados:** {kms_efectuado:.0f} km")
@@ -407,18 +487,18 @@ if opcao == "Folha Diária":
     total_mb_creditos = valor_mb + valor_creditos
 
     if tax_efectuado > 0 and total_mb_creditos > tax_efectuado:
-        st.error(f"Atenção: O total de MB + Créditos ({total_mb_creditos:.2f} €) é superior à faturação diária ({tax_efectuado:.2f} €)!")
+        st.error(f"Total MB + Créditos ({total_mb_creditos:.2f} €) superior à faturação diária ({tax_efectuado:.2f} €).")
     elif tax_efectuado == 0 and total_mb_creditos > 0:
-        st.error(f"Atenção: O total de MB + Créditos ({total_mb_creditos:.2f} €) é superior à faturação diária (0.00 €)!")
+        st.error(f"Total MB + Créditos ({total_mb_creditos:.2f} €) superior à faturação diária (0.00 €).")
 
     total_empresa = resto - valor_gas - total_mb_creditos
     st.markdown(f"### **TOTAL ENVELOPE (Empresa): {total_empresa:.2f} €**")
 
-    if st.button("Gravar Folha Diária"):
+    if st.button("Gravar Folha Diária", use_container_width=True):
         if tax_inicial is None or kms_inicial is None or tax_final is None or kms_final is None:
             st.error("É obrigatório preencher os valores Iniciais e Finais de Taxímetro e Kms!")
         elif erro_kms_anterior or erro_kms_posterior:
-            st.error("Não é possível gravar devido a inconsistência nos quilómetros face aos registos anteriores ou posteriores.")
+            st.error("Não é possível gravar devido a inconsistência nos quilómetros.")
         elif kms_final < kms_inicial:
             st.error("Os Kms Finais não podem ser inferiores aos Kms Iniciais!")
         elif alterar_iniciais and not justificacao.strip():
@@ -469,7 +549,7 @@ elif opcao == "Histórico Pessoal":
             "kms_efectuado", "faturado_por_km", "mb", "creditos", "total_empresa"
         ]
         colunas_existentes = [c for c in colunas_ver if c in df.columns]
-        st.dataframe(df[colunas_existentes])
+        st.dataframe(df[colunas_existentes], use_container_width=True)
     else:
         st.info("Sem registos guardados.")
 
@@ -488,7 +568,6 @@ elif opcao == "Área de Gestão":
         "Motoristas"
     ])
 
-    # --- TAB 1: EXPORTAR / IMPORTAR (COM SOBREPOSIÇÃO) ---
     with tab_io:
         st.subheader("Exportar Registos")
         tabela_exp = st.selectbox("Tabela a exportar", ["folhas_diarias", "viaturas", "motoristas"], key="exp_tab")
@@ -528,7 +607,7 @@ elif opcao == "Área de Gestão":
             "viaturas": "licenca",
             "motoristas": "email"
         }[tabela_imp]
-        st.caption(f"Chave de sobreposição: **{conflito_col}**. Registos existentes com a mesma chave serão atualizados; novos serão inseridos.")
+        st.caption(f"Chave de sobreposição: **{conflito_col}**.")
 
         ficheiro_imp = st.file_uploader("Selecionar ficheiro (.xlsx, .csv, .txt)", type=["xlsx", "xls", "csv", "txt"])
         if ficheiro_imp is not None:
@@ -536,18 +615,17 @@ elif opcao == "Área de Gestão":
                 df_imp = ler_ficheiro_importacao(ficheiro_imp)
                 st.dataframe(df_imp.head(20), use_container_width=True)
 
-                if st.button("Importar e Sobrepor Registos"):
+                if st.button("Importar e Sobrepor Registos", use_container_width=True):
                     payload = limpar_df_para_supabase(df_imp, tabela_imp)
                     if not payload:
                         st.warning("O ficheiro não contém linhas válidas.")
                     else:
                         supabase.table(tabela_imp).upsert(payload, on_conflict=conflito_col).execute()
-                        st.success(f"Importação concluída: {len(payload)} registo(s) processado(s) em '{tabela_imp}'.")
+                        st.success(f"Importação concluída: {len(payload)} registo(s).")
                         st.rerun()
             except Exception as e:
                 st.error(f"Erro ao ler/importar ficheiro: {e}")
 
-    # --- TAB 2: FOLHAS DIÁRIAS (CRIAR / MODIFICAR / ELIMINAR) ---
     with tab_folhas:
         acao_folha = st.radio("Ação em Folhas Diárias", ["Criar", "Modificar", "Eliminar"], horizontal=True, key="act_folha")
 
@@ -699,7 +777,6 @@ elif opcao == "Área de Gestão":
                     except Exception as e:
                         st.error(f"Erro ao eliminar folha: {e}")
 
-    # --- TAB 3: VEÍCULOS (CRIAR / MODIFICAR / ELIMINAR) ---
     with tab_viaturas:
         acao_v = st.radio("Ação em Veículos", ["Criar", "Modificar", "Eliminar"], horizontal=True, key="act_v")
 
@@ -805,7 +882,6 @@ elif opcao == "Área de Gestão":
                     except Exception as e:
                         st.error(f"Erro ao eliminar viatura: {e}")
 
-    # --- TAB 4: MOTORISTAS (CRIAR / MODIFICAR / ELIMINAR) ---
     with tab_motoristas:
         acao_m = st.radio("Ação em Motoristas", ["Criar", "Modificar", "Eliminar"], horizontal=True, key="act_m")
 
