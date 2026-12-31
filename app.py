@@ -52,7 +52,7 @@ st.markdown("""
 
     /* Botões grandes para toque fácil */
     div.stButton > button {
-        min-height: 3.1rem;
+        min-height: 3.15rem;
         font-size: 1.05rem !important;
         font-weight: 600 !important;
         border-radius: 10px !important;
@@ -63,7 +63,7 @@ st.markdown("""
             font-size: 1.18rem !important;
         }
         div.stButton > button {
-            min-height: 3.35rem;
+            min-height: 3.4rem;
             font-size: 1.08rem !important;
         }
     }
@@ -139,13 +139,13 @@ def ler_ficheiro_importacao(uploaded_file) -> pd.DataFrame:
     return pd.read_csv(uploaded_file)
 
 # --- FUNÇÃO PARA GERAR TALÃO 58MM ---
-def mostrar_talao(data_j, turno, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp):
+def mostrar_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp):
     motorista_label = formatar_motorista(user_id)
     st.subheader("Talão para Impressora Térmica (58mm)")
     texto_talao = f"""==============================
       AUTO TÁXIS B&B
 ==============================
-Data: {data_j} | Turno: {turno}
+Data: {data_j}
 Viatura: {licenca}
 Motorista: {motorista_label}
 ------------------------------
@@ -206,7 +206,7 @@ if "user_email" not in st.session_state:
 if "is_admin" not in st.session_state:
     st.session_state.is_admin = False
 if "nav_opcao" not in st.session_state:
-    st.session_state.nav_opcao = "Folha Diária"
+    st.session_state.nav_opcao = "Menu"
 if "motoristas_mapa" not in st.session_state:
     st.session_state.motoristas_mapa = {}
 
@@ -235,7 +235,7 @@ if not st.session_state.user_email:
                     st.session_state.user_email = user_clean
                     st.session_state.is_admin = reg_m.get("is_admin", False)
                     st.session_state.percentagem = reg_m.get("percentagem", 35)
-                    st.session_state.nav_opcao = "Folha Diária"
+                    st.session_state.nav_opcao = "Menu"
                     st.rerun()
                 else:
                     st.error("Password incorreta.")
@@ -246,43 +246,41 @@ if not st.session_state.user_email:
 if not st.session_state.motoristas_mapa:
     st.session_state.motoristas_mapa = carregar_mapa_motoristas()
 
-# --- NAVEGAÇÃO PRINCIPAL POR BOTÕES GRANDES ---
-col_info, col_sair = st.columns([3, 1])
-with col_info:
-    st.caption(f"Motorista: **{formatar_motorista(st.session_state.user_email)}**")
-with col_sair:
-    if st.button("Sair", use_container_width=True):
-        st.session_state.user_email = None
-        st.session_state.is_admin = False
+opcao = st.session_state.nav_opcao
+
+# --- ECRÃ INICIAL (MENU) vs ECRÃ ATIVO (APENAS VOLTAR) ---
+if opcao == "Menu":
+    col_info, col_sair = st.columns([3, 1])
+    with col_info:
+        st.caption(f"Motorista: **{formatar_motorista(st.session_state.user_email)}**")
+    with col_sair:
+        if st.button("Sair", use_container_width=True):
+            st.session_state.user_email = None
+            st.session_state.is_admin = False
+            st.session_state.nav_opcao = "Menu"
+            st.rerun()
+
+    st.divider()
+    if st.button("📝 Registo Diário", use_container_width=True, type="primary"):
         st.session_state.nav_opcao = "Folha Diária"
         st.rerun()
-
-if st.session_state.is_admin:
-    b1, b2, b3 = st.columns(3)
-    with b1:
-        if st.button("📝 Registo Diário", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Folha Diária" else "secondary"):
-            st.session_state.nav_opcao = "Folha Diária"
-            st.rerun()
-    with b2:
-        if st.button("📄 Histórico", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Histórico Pessoal" else "secondary"):
-            st.session_state.nav_opcao = "Histórico Pessoal"
-            st.rerun()
-    with b3:
-        if st.button("⚙️ Gestão", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Área de Gestão" else "secondary"):
+    if st.button("📄 Histórico", use_container_width=True):
+        st.session_state.nav_opcao = "Histórico Pessoal"
+        st.rerun()
+    if st.session_state.is_admin:
+        if st.button("⚙️ Área de Gestão", use_container_width=True):
             st.session_state.nav_opcao = "Área de Gestão"
             st.rerun()
-else:
-    b1, b2 = st.columns(2)
-    with b1:
-        if st.button("📝 Registo Diário", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Folha Diária" else "secondary"):
-            st.session_state.nav_opcao = "Folha Diária"
-            st.rerun()
-    with b2:
-        if st.button("📄 Histórico", use_container_width=True, type="primary" if st.session_state.nav_opcao == "Histórico Pessoal" else "secondary"):
-            st.session_state.nav_opcao = "Histórico Pessoal"
-            st.rerun()
+    st.stop()
 
-opcao = st.session_state.nav_opcao
+col_voltar, col_motorista = st.columns([1.4, 2.6])
+with col_voltar:
+    if st.button("← Menu", use_container_width=True):
+        st.session_state.nav_opcao = "Menu"
+        st.rerun()
+with col_motorista:
+    st.caption(f"**{formatar_motorista(st.session_state.user_email)}**")
+
 st.divider()
 
 # --- 1. PREENCHIMENTO / CONSULTA DA FOLHA DIÁRIA ---
@@ -321,24 +319,24 @@ if opcao == "Folha Diária":
         .order("id", desc=False)\
         .execute()
 
-    modo_acao = "➕ Registar Novo Turno"
+    modo_acao = "➕ Registar Novo Registo"
     reg_consultar = None
 
     if res_existentes.data:
-        opcoes_dia = ["➕ Registar Novo Turno"] + [
-            f"👁️ Consultar #{r['id']} | Turno: {r.get('turno', 'unico')} ({formatar_motorista(r.get('motorista_email', ''))})"
+        opcoes_dia = ["➕ Registar Novo Registo"] + [
+            f"👁️ Consultar #{r['id']} ({formatar_motorista(r.get('motorista_email', ''))})"
             for r in res_existentes.data
         ]
         st.info(f"Existem **{len(res_existentes.data)}** registo(s) gravado(s) para a licença **{licenca_sel}** em **{data_str}**.")
         escolha_dia = st.radio("O que pretende fazer?", opcoes_dia, horizontal=False)
-        if escolha_dia != "➕ Registar Novo Turno":
+        if escolha_dia != "➕ Registar Novo Registo":
             idx = opcoes_dia.index(escolha_dia) - 1
             reg_consultar = res_existentes.data[idx]
             modo_acao = "consultar"
 
     if modo_acao == "consultar" and reg_consultar is not None:
         reg = reg_consultar
-        st.caption(f"A visualizar registo **#{reg['id']}** — Turno: **{reg.get('turno', 'unico')}** — Motorista: **{formatar_motorista(reg.get('motorista_email', ''))}** (apenas leitura).")
+        st.caption(f"A visualizar registo **#{reg['id']}** — Motorista: **{formatar_motorista(reg.get('motorista_email', ''))}** (apenas leitura).")
 
         tax_i = float(reg.get("taximetro_marcava", 0) or 0)
         tax_f = float(reg.get("taximetro_marca", 0) or 0)
@@ -355,7 +353,6 @@ if opcao == "Folha Diária":
         v_mb = float(reg.get("mb", 0) or 0)
         v_cred = float(reg.get("creditos", 0) or 0)
         tot_emp = float(reg.get("total_empresa", 0) or 0)
-        turno_reg = str(reg.get("turno", "unico"))
 
         st.subheader("Taxímetro & Quilómetros (Leitura)")
         col1, col2 = st.columns(2)
@@ -389,7 +386,7 @@ if opcao == "Folha Diária":
 
         st.markdown(f"### **TOTAL ENVELOPE (Empresa): {tot_emp:.2f} €**")
 
-        mostrar_talao(data_str, turno_reg, licenca_sel, reg.get("motorista_email", ""), tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp)
+        mostrar_talao(data_str, licenca_sel, reg.get("motorista_email", ""), tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp)
         st.stop()
 
     res_anterior = supabase.table("folhas_diarias")\
@@ -416,12 +413,10 @@ if opcao == "Folha Diária":
     ult_taximetro = float(reg_ant["taximetro_marca"]) if reg_ant else None
     ult_kms = int(round(float(reg_ant["kms_marca"]))) if reg_ant else None
 
-    turno_sel = st.selectbox("Turno", ["unico", "manha", "tarde", "noite"], index=0)
-
     if reg_ant:
-        st.caption(f"Registo anterior: **{reg_ant['data']}** ({reg_ant.get('turno', 'unico')} | Kms: {int(round(float(reg_ant['kms_marca'])))} | Tax.: {float(reg_ant['taximetro_marca']):.2f} €)")
+        st.caption(f"Registo anterior: **{reg_ant['data']}** (Kms: {int(round(float(reg_ant['kms_marca'])))} | Tax.: {float(reg_ant['taximetro_marca']):.2f} €)")
     if reg_post:
-        st.caption(f"Registo posterior: **{reg_post['data']}** ({reg_post.get('turno', 'unico')} | Kms: {int(round(float(reg_post['kms_marcava'])))} | Tax.: {float(reg_post['taximetro_marcava']):.2f} €)")
+        st.caption(f"Registo posterior: **{reg_post['data']}** (Kms: {int(round(float(reg_post['kms_marcava'])))} | Tax.: {float(reg_post['taximetro_marcava']):.2f} €)")
 
     st.subheader("Valores do Taxímetro & Quilometragem")
 
@@ -540,7 +535,7 @@ if opcao == "Folha Diária":
         else:
             nova_folha = {
                 "data": data_str,
-                "turno": turno_sel,
+                "turno": "unico",
                 "motorista_email": st.session_state.user_email,
                 "licenca_viatura": licenca_sel,
                 "taximetro_marcava": tax_inicial,
@@ -562,7 +557,7 @@ if opcao == "Folha Diária":
             }
             supabase.table("folhas_diarias").insert(nova_folha).execute()
             st.success("Folha gravada com sucesso!")
-            mostrar_talao(data_str, turno_sel, licenca_sel, st.session_state.user_email, tax_inicial, tax_final, tax_efectuado, kms_inicial, kms_final, kms_efectuado, faturado_por_km, perc_motorista, valor_perc, resto, valor_gas, valor_mb, valor_creditos, total_empresa)
+            mostrar_talao(data_str, licenca_sel, st.session_state.user_email, tax_inicial, tax_final, tax_efectuado, kms_inicial, kms_final, kms_efectuado, faturado_por_km, perc_motorista, valor_perc, resto, valor_gas, valor_mb, valor_creditos, total_empresa)
 
 # --- 2. HISTÓRICO DO MOTORISTA ---
 elif opcao == "Histórico Pessoal":
@@ -579,7 +574,7 @@ elif opcao == "Histórico Pessoal":
         if "motorista_email" in df.columns:
             df["motorista"] = df["motorista_email"].apply(formatar_motorista)
         colunas_ver = [
-            "data", "turno", "licenca_viatura", "motorista", "taximetro_efectuado",
+            "data", "licenca_viatura", "motorista", "taximetro_efectuado",
             "kms_efectuado", "faturado_por_km", "mb", "creditos", "total_empresa"
         ]
         colunas_existentes = [c for c in colunas_ver if c in df.columns]
@@ -673,7 +668,6 @@ elif opcao == "Área de Gestão":
             st.subheader("Criar Folha Diária")
             with st.form("form_criar_folha"):
                 f_data = st.date_input("Data", value=datetime.date.today())
-                f_turno = st.selectbox("Turno", ["unico", "manha", "tarde", "noite"])
                 f_lic = st.selectbox("Licença", licencas_all if licencas_all else [""])
                 f_user = st.selectbox(
                     "Motorista",
@@ -706,7 +700,7 @@ elif opcao == "Área de Gestão":
 
                         supabase.table("folhas_diarias").insert({
                             "data": str(f_data),
-                            "turno": f_turno,
+                            "turno": "unico",
                             "licenca_viatura": f_lic,
                             "motorista_email": f_user,
                             "taximetro_marcava": f_tax_i,
@@ -741,16 +735,13 @@ elif opcao == "Área de Gestão":
             else:
                 df_f_view = df_f.copy()
                 df_f_view["motorista"] = df_f_view["motorista_email"].apply(formatar_motorista)
-                st.dataframe(df_f_view[["id", "data", "turno", "licenca_viatura", "motorista", "total_empresa"]], use_container_width=True)
+                st.dataframe(df_f_view[["id", "data", "licenca_viatura", "motorista", "total_empresa"]], use_container_width=True)
                 ids_f = df_f["id"].tolist()
                 id_sel = st.selectbox("Selecionar ID da Folha", ids_f, key="mod_fid")
                 reg_f = df_f[df_f["id"] == id_sel].iloc[0].to_dict()
 
                 with st.form("form_mod_folha"):
                     m_data = st.date_input("Data", value=datetime.date.fromisoformat(str(reg_f["data"])[:10]))
-                    turnos_op = ["unico", "manha", "tarde", "noite"]
-                    t_idx = turnos_op.index(reg_f.get("turno")) if reg_f.get("turno") in turnos_op else 0
-                    m_turno = st.selectbox("Turno", turnos_op, index=t_idx)
                     m_lic = st.text_input("Licença", value=str(reg_f.get("licenca_viatura") or ""))
                     m_user = st.text_input("Motorista (código)", value=str(reg_f.get("motorista_email") or ""))
                     c1, c2 = st.columns(2)
@@ -778,7 +769,7 @@ elif opcao == "Área de Gestão":
 
                             supabase.table("folhas_diarias").update({
                                 "data": str(m_data),
-                                "turno": m_turno,
+                                "turno": str(reg_f.get("turno") or "unico"),
                                 "licenca_viatura": m_lic.strip(),
                                 "motorista_email": m_user.strip(),
                                 "taximetro_marcava": m_tax_i,
@@ -810,7 +801,7 @@ elif opcao == "Área de Gestão":
             else:
                 df_f_view = df_f.copy()
                 df_f_view["motorista"] = df_f_view["motorista_email"].apply(formatar_motorista)
-                st.dataframe(df_f_view[["id", "data", "turno", "licenca_viatura", "motorista", "total_empresa"]], use_container_width=True)
+                st.dataframe(df_f_view[["id", "data", "licenca_viatura", "motorista", "total_empresa"]], use_container_width=True)
                 id_del = st.selectbox("Selecionar ID a eliminar", df_f["id"].tolist(), key="del_fid")
                 if st.button("Confirmar Eliminação da Folha"):
                     try:
