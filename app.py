@@ -5,6 +5,7 @@ from supabase import create_client, Client
 import datetime
 import re
 import json
+from pathlib import Path
 from io import BytesIO
 
 # --- CONFIGURAÇÃO DO SUPABASE ---
@@ -17,9 +18,14 @@ def init_supabase() -> Client:
 
 supabase = init_supabase()
 
+# --- ÍCONE ATBB_email.jpg (COM FALLBACK SEGURO) ---
+LOGO_PATH = Path(__file__).parent / "ATBB_email.jpg"
+PAGE_ICON = str(LOGO_PATH) if LOGO_PATH.exists() else "🚕"
+
 # --- ESTILO E DADOS DO MANUAL (ATBB) ---
 st.set_page_config(
-    page_title="ATBB - Registo de Jornada",
+    page_title="ATBB",
+    page_icon=PAGE_ICON,
     layout="centered",
     initial_sidebar_state="collapsed"
 )
@@ -34,38 +40,56 @@ st.markdown("""
     [data-testid="stDecoration"] {display: none !important;}
     .stDeployButton {display: none !important;}
 
-    /* Compactar contentor para ecrãs de telemóvel */
+    /* Compactar contentor e aumentar legibilidade para ecrãs de telemóvel */
     .block-container {
         padding-top: 1rem !important;
-        padding-bottom: 2rem !important;
-        padding-left: 0.85rem !important;
-        padding-right: 0.85rem !important;
-        max-width: 720px;
+        padding-bottom: 2.2rem !important;
+        padding-left: 0.9rem !important;
+        padding-right: 0.9rem !important;
+        max-width: 740px;
     }
+
+    html, body, [data-testid="stAppViewContainer"], p, label, .stMarkdown, .stCaption {
+        font-size: 1.12rem !important;
+        line-height: 1.45 !important;
+    }
+
+    h1, .stHeading h1 { font-size: 1.85rem !important; }
+    h2, .stHeading h2 { font-size: 1.55rem !important; }
+    h3, .stHeading h3 { font-size: 1.35rem !important; }
 
     /* Cabeçalho da empresa (apenas segunda linha, a negrito) */
     .brand-title {
-        font-size: 1.3rem !important;
+        font-size: 1.5rem !important;
         font-weight: 700 !important;
         line-height: 1.25 !important;
-        margin: 0 0 0.35rem 0 !important;
+        margin: 0 0 0.45rem 0 !important;
+    }
+
+    /* Campos de entrada maiores */
+    input, textarea, div[data-baseweb="select"] > div {
+        font-size: 1.12rem !important;
+        min-height: 3rem !important;
     }
 
     /* Botões grandes para toque fácil */
     div.stButton > button {
-        min-height: 3.15rem;
-        font-size: 1.05rem !important;
-        font-weight: 600 !important;
-        border-radius: 10px !important;
+        min-height: 3.5rem;
+        font-size: 1.18rem !important;
+        font-weight: 700 !important;
+        border-radius: 11px !important;
     }
 
     @media (max-width: 600px) {
-        .brand-title {
+        html, body, [data-testid="stAppViewContainer"], p, label, .stMarkdown, .stCaption {
             font-size: 1.18rem !important;
         }
+        .brand-title {
+            font-size: 1.38rem !important;
+        }
         div.stButton > button {
-            min-height: 3.4rem;
-            font-size: 1.08rem !important;
+            min-height: 3.7rem;
+            font-size: 1.2rem !important;
         }
     }
 </style>
@@ -139,7 +163,7 @@ def ler_ficheiro_importacao(uploaded_file) -> pd.DataFrame:
         return pd.read_csv(BytesIO(raw), sep=sep)
     return pd.read_csv(uploaded_file)
 
-# --- FUNÇÕES PARA TALÃO 58MM (BOTÃO POR CIMA + POUCO PAPEL) ---
+# --- FUNÇÕES PARA TALÃO 58MM (FONTE MAIOR + BOTÃO POR CIMA) ---
 def construir_texto_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp) -> str:
     motorista_label = formatar_motorista(user_id)
     return (
@@ -160,6 +184,29 @@ def construir_texto_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i,
         f"TOTAL ENV: {tot_emp:.2f} EUR"
     )
 
+def construir_texto_talao_de_registo(reg: dict) -> str:
+    tax_i = float(reg.get("taximetro_marcava") or 0)
+    tax_f = float(reg.get("taximetro_marca") or 0)
+    kms_i = int(round(float(reg.get("kms_marcava") or 0)))
+    kms_f = int(round(float(reg.get("kms_marca") or 0)))
+    tax_ef = float(reg.get("taximetro_efectuado") or max(0.0, tax_f - tax_i))
+    kms_ef = int(round(float(reg.get("kms_efectuado") or max(0, kms_f - kms_i))))
+    fat_km = float(reg.get("faturado_por_km") or (tax_ef / kms_ef if kms_ef > 0 else 0.0))
+    perc = float(reg.get("percentagem_aplicada") or 0)
+    v_perc = float(reg.get("valor_percentagem") or (tax_ef * perc / 100.0))
+    resto = tax_ef - v_perc
+    v_gas = float(reg.get("combustivel_euros") or 0)
+    v_mb = float(reg.get("mb") or 0)
+    v_cred = float(reg.get("creditos") or 0)
+    tot_emp = float(reg.get("total_empresa") or (resto - v_gas - v_mb - v_cred))
+    return construir_texto_talao(
+        str(reg.get("data") or "")[:10],
+        str(reg.get("licenca_viatura") or ""),
+        str(reg.get("motorista_email") or ""),
+        tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef,
+        fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp
+    )
+
 def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str = "print", bloqueado: bool = False):
     payload_js = json.dumps(texto_talao)
     disabled_attr = "disabled" if bloqueado else ""
@@ -168,11 +215,11 @@ def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str =
     <script>
     function imprimir_{key_prefix}() {{
         var txt = {payload_js};
-        var janela = window.open('', '', 'width=300,height=600');
+        var janela = window.open('', '', 'width=320,height=650');
         janela.document.write('<html><head><title>ATBB</title>');
         janela.document.write('<style>');
         janela.document.write('@page {{ size: 58mm auto; margin: 0; }}');
-        janela.document.write('body {{ font-family: monospace; font-size: 9.5px; line-height: 1.2; width: 54mm; margin: 0; padding: 1.5mm; white-space: pre-wrap; word-break: break-word; }}');
+        janela.document.write('body {{ font-family: monospace; font-size: 12.5px; font-weight: 600; line-height: 1.32; width: 54mm; margin: 0; padding: 2mm; white-space: pre-wrap; word-break: break-word; }}');
         janela.document.write('</style></head><body>');
         janela.document.write(txt.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'));
         janela.document.write('</body></html>');
@@ -185,10 +232,10 @@ def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str =
         background-color: {bg_color};
         color: white;
         border: none;
-        padding: 14px 18px;
-        font-size: 16.5px;
+        padding: 15px 18px;
+        font-size: 18px;
         font-weight: 700;
-        border-radius: 10px;
+        border-radius: 11px;
         cursor: {'not-allowed' if bloqueado else 'pointer'};
         width: 100%;
         box-shadow: 0 2px 6px rgba(0,0,0,0.18);
@@ -196,7 +243,7 @@ def render_bloco_impressao_58mm(titulo: str, texto_talao: str, key_prefix: str =
         🖨️ {titulo}
     </button>
     """
-    components.html(talao_html, height=74)
+    components.html(talao_html, height=78)
     st.code(texto_talao, language=None)
 
 def mostrar_talao(data_j, licenca, user_id, tax_i, tax_f, tax_ef, kms_i, kms_f, kms_ef, fat_km, perc, v_perc, resto, v_gas, v_mb, v_cred, tot_emp, key_prefix="talao"):
@@ -399,6 +446,19 @@ if opcao == "Folha Diária":
         placeholder="Escolha uma licença..."
     )
 
+    if st.button("🖨️ Imprimir Último Registo", use_container_width=True):
+        query_ult = supabase.table("folhas_diarias").select("*")
+        if licenca_sel:
+            query_ult = query_ult.eq("licenca_viatura", licenca_sel)
+        else:
+            query_ult = query_ult.eq("motorista_email", st.session_state.user_email)
+        res_ult = query_ult.order("data", desc=True).order("id", desc=True).limit(1).execute()
+        if res_ult.data:
+            st.session_state.ultimo_talao = construir_texto_talao_de_registo(res_ult.data[0])
+            st.rerun()
+        else:
+            st.info("Não existe nenhum registo anterior para imprimir.")
+
     data_jornada = st.date_input(
         "Data da Jornada",
         value=None
@@ -421,14 +481,14 @@ if opcao == "Folha Diária":
     reg_consultar = None
 
     if res_existentes.data:
-        opcoes_dia = ["➕ Registar Novo Registo"] + [
+        opcoes_dia = [
             f"👁️ Consultar #{r['id']} ({formatar_motorista(r.get('motorista_email', ''))})"
             for r in res_existentes.data
-        ]
-        st.info(f"Existem **{len(res_existentes.data)}** registo(s) gravado(s) para a licença **{licenca_sel}** em **{data_str}**.")
-        escolha_dia = st.radio("O que pretende fazer?", opcoes_dia, horizontal=False)
+        ] + ["➕ Registar Novo Registo"]
+        st.info(f"Já existem **{len(res_existentes.data)}** registo(s) para **{licenca_sel}** em **{data_str}**. Pode imprimir de imediato ou escolher registar novo.")
+        escolha_dia = st.radio("Registo do dia", opcoes_dia, index=0, horizontal=False)
         if escolha_dia != "➕ Registar Novo Registo":
-            idx = opcoes_dia.index(escolha_dia) - 1
+            idx = opcoes_dia.index(escolha_dia)
             reg_consultar = res_existentes.data[idx]
             modo_acao = "consultar"
 
